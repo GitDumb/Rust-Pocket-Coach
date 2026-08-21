@@ -64,9 +64,10 @@
     flex:1 1 auto;
     min-height:0;
     display:flex; flex-direction:column;
-    justify-content:center;
+    justify-content:flex-start;
     gap:5px;
     animation:fadein .12s ease-out;
+    padding-top:2px;
   }
   @keyframes fadein{from{opacity:0; transform:translateY(4px);} to{opacity:1; transform:translateY(0);}}
   .kicker{
@@ -90,8 +91,10 @@
     color:#c9ffb0;
     white-space:pre-wrap;
     word-break:break-word;
-    max-height:84px;
-    overflow:hidden;
+    max-height:128px;
+    overflow-y:auto;
+    overflow-x:hidden;
+    flex:0 0 auto;
   }
   .codebox.solo{ max-height:190px; }
   .quiz-q{font-size:13.5px; line-height:1.25; margin:0 0 4px; font-weight:700;}
@@ -116,6 +119,9 @@
   .feedback-title{font-size:16px; font-weight:800; margin:0 0 3px;}
   .feedback-title.good{color:var(--good);}
   .feedback-title.bad{color:var(--bad);}
+  .list-card{display:flex; flex-direction:column; gap:3px; animation:fadein .12s ease-out;}
+  .list-card .kicker{margin-bottom:1px;}
+  .list-card h1.title{margin-bottom:4px;}
   .menu{display:flex; flex-direction:column; gap:5px; margin-top:3px;}
   .menu-item{
     background:var(--card);
@@ -151,7 +157,7 @@
 
 <script>
 /* =========================================================================
-   RUST POCKET COACH — a self-contained Rabbit R1 creation.
+   RUST POCKET COACH v2 — a self-contained Rabbit R1 creation.
    No backend. No login. No network calls. Everything below is one file.
 
    Hardware bridge (real R1 device) — the WebView fires these on `window`:
@@ -161,218 +167,18 @@
    On a desktop browser (for testing) these are simulated with:
      ArrowUp/ArrowDown = scroll, Enter/Space = select, Escape = back,
      plus plain mouse clicks on cards and menu items.
+
+   v2 additions:
+     - Each chapter now has ~9 segments (one idea + quiz each) instead of 1.
+     - Progress (chapter, segment, step) is saved continuously, so turning
+       the R1 off mid-lesson and coming back resumes at the same spot.
+     - "Jump to Chapter" lets you skip ahead or go back to any chapter.
+     - Scrolling backward (scrollUp) on a concept/example card steps back
+       one segment (or into the previous chapter), for quick review.
    ========================================================================= */
 
-// ---------- CONTENT: 10 beginner lessons ----------
-const LESSONS = [
-  {
-    title: "What Rust Is",
-    concept: "Rust is a systems language built for speed and memory safety, without needing a garbage collector.",
-    code: ["fn main() {", '    println!("Hello, world!");', "}"],
-    quiz: {
-      type: "mc",
-      q: "What does Rust give you without a garbage collector?",
-      choices: ["Memory safety", "Slower programs", "Automatic threads", "No compiler"],
-      answer: 0,
-      explain: "Rust checks memory safety at compile time, so it needs no garbage collector at runtime."
-    }
-  },
-  {
-    title: "let and Immutability",
-    concept: "Variables created with let are immutable by default — once set, they can't change.",
-    code: ["let x = 5;", 'println!("{}", x);'],
-    quiz: {
-      type: "compile",
-      q: "Will this compile?",
-      code: ["let x = 5;", "x = 6;", 'println!("{}", x);'],
-      answer: false,
-      explain: "No — x is immutable. Reassigning it without mut is a compile error."
-    }
-  },
-  {
-    title: "mut",
-    concept: "Add the mut keyword to a let binding to allow it to change later.",
-    code: ["let mut x = 5;", "x = 6;", 'println!("{}", x);'],
-    quiz: {
-      type: "predict",
-      q: "What does this print?",
-      code: ["let mut x = 5;", "x = 6;", 'println!("{}", x);'],
-      choices: ["5", "6", "Compile error", "Nothing"],
-      answer: 1,
-      explain: "mut allows x to be reassigned, so it prints 6."
-    }
-  },
-  {
-    title: "Basic Types",
-    concept: "Common scalar types: i32 (integer), f64 (float), bool, and char.",
-    code: ["let a: i32 = 7;", "let b: f64 = 2.5;", "let c: bool = true;"],
-    quiz: {
-      type: "mc",
-      q: "Which type holds true or false?",
-      choices: ["i32", "f64", "bool", "char"],
-      answer: 2,
-      explain: "bool is Rust's true/false type."
-    }
-  },
-  {
-    title: "String vs &str",
-    concept: "String owns growable text on the heap. &str is a borrowed, read-only view into text.",
-    code: ['let s1: String = String::from("hi");', 'let s2: &str = "hi";'],
-    quiz: {
-      type: "tf",
-      q: "True or false: &str owns its text data.",
-      answer: false,
-      explain: "False — &str borrows a reference to text. String is the type that owns it."
-    }
-  },
-  {
-    title: "Functions",
-    concept: "fn defines a function. The final expression (no semicolon) is the return value.",
-    code: ["fn add(a: i32, b: i32) -> i32 {", "    a + b", "}"],
-    quiz: {
-      type: "predict",
-      q: "add(2, 3) returns what?",
-      code: ["fn add(a: i32, b: i32) -> i32 {", "    a + b", "}", "add(2, 3)"],
-      choices: ["23", "5", "Compile error", "6"],
-      answer: 1,
-      explain: "a + b with a=2, b=3 returns 5, the last expression in the function."
-    }
-  },
-  {
-    title: "if Expressions",
-    concept: "if is an expression in Rust, so it can produce and return a value.",
-    code: ["let n = 5;", 'let label = if n > 0 { "pos" } else { "neg" };'],
-    quiz: {
-      type: "mc",
-      q: "If n = 5, what is label's value?",
-      choices: ['"pos"', '"neg"', "Compile error", "5"],
-      answer: 0,
-      explain: 'n > 0 is true, so label gets "pos" from the if branch.'
-    }
-  },
-  {
-    title: "Ownership",
-    concept: "Every value has exactly one owner. When the owner goes out of scope, the value is dropped.",
-    code: ['let s1 = String::from("hi");', "let s2 = s1;", 'println!("{}", s2);'],
-    quiz: {
-      type: "compile",
-      q: "Will this compile?",
-      code: ['let s1 = String::from("hi");', "let s2 = s1;", 'println!("{}", s1);'],
-      answer: false,
-      explain: "No — assigning s1 to s2 moves ownership. s1 is no longer valid, so using it errors."
-    }
-  },
-  {
-    title: "Move vs Copy",
-    concept: "Simple stack values like i32 implement Copy — they duplicate instead of moving.",
-    code: ["let x = 5;", "let y = x;", 'println!("{} {}", x, y);'],
-    quiz: {
-      type: "compile",
-      q: "Will this compile?",
-      code: ["let x = 5;", "let y = x;", 'println!("{} {}", x, y);'],
-      answer: true,
-      explain: "Yes — i32 implements Copy, so x is still valid after y = x."
-    }
-  },
-  {
-    title: "Borrowing with &",
-    concept: "& creates a reference. It lets you use a value without taking ownership of it.",
-    code: ["fn len(s: &String) -> usize {", "    s.len()", "}"],
-    quiz: {
-      type: "mc",
-      q: "What does & do to a value?",
-      choices: ["Takes ownership", "Copies the value", "Borrows it, no ownership taken", "Deletes it"],
-      answer: 2,
-      explain: "& borrows a reference — the original owner keeps ownership."
-    }
-  },
-  {
-    title: "Structs",
-    concept: "A struct groups related data into one named type with fields.",
-    code: ["struct Point {", "    x: i32,", "    y: i32,", "}"],
-    quiz: {
-      type: "predict",
-      q: "What does this print?",
-      code: ["let p = Point { x: 3, y: 4 };", "println!(\"{}\", p.x);"],
-      choices: ["3", "4", "Compile error", "Nothing"],
-      answer: 0,
-      explain: "Dot notation reads a field. p.x is 3."
-    }
-  },
-  {
-    title: "Enums",
-    concept: "An enum defines a type that can be one of several named variants.",
-    code: ["enum Direction {", "    Up,", "    Down,", "}"],
-    quiz: {
-      type: "mc",
-      q: "Which keyword defines a type with a fixed set of named variants?",
-      choices: ["struct", "enum", "trait", "mod"],
-      answer: 1,
-      explain: "enum lists the possible variants a value of that type can be."
-    }
-  },
-  {
-    title: "match",
-    concept: "match compares a value against patterns and runs the code for the first one that fits.",
-    code: ["let n = 2;", "match n {", "    1 => println!(\"one\"),", "    _ => println!(\"other\"),", "}"],
-    quiz: {
-      type: "predict",
-      q: "What does this print when n = 2?",
-      code: ["match n {", "    1 => println!(\"one\"),", "    _ => println!(\"other\"),", "}"],
-      choices: ["one", "other", "Compile error", "Nothing"],
-      answer: 1,
-      explain: "n is 2, not 1, so it falls through to the _ catch-all arm and prints other."
-    }
-  },
-  {
-    title: "Error Handling",
-    concept: "Result<T, E> represents success (Ok) or failure (Err) instead of crashing the program.",
-    code: ["fn divide(a: i32, b: i32) -> Result<i32, String> {", "    if b == 0 { return Err(\"bad\".into()); }", "    Ok(a / b)", "}"],
-    quiz: {
-      type: "compile",
-      q: "Will this compile?",
-      code: ["fn divide(a: i32, b: i32) -> Result<i32, String> {", "    a / b", "}"],
-      answer: false,
-      explain: "No — the function must return Result<i32, String>, but a / b is just an i32. It needs to be wrapped as Ok(a / b)."
-    }
-  },
-  {
-    title: "Collections: Vec",
-    concept: "Vec<T> is a growable list of values stored on the heap.",
-    code: ["let mut v = vec![1, 2, 3];", "v.push(4);", "println!(\"{}\", v.len());"],
-    quiz: {
-      type: "predict",
-      q: "What does this print?",
-      code: ["let mut v = vec![1, 2, 3];", "v.push(4);", "println!(\"{}\", v.len());"],
-      choices: ["3", "4", "Compile error", "Nothing"],
-      answer: 1,
-      explain: "push adds a 4th item, so the Vec now holds 4 items and len() returns 4."
-    }
-  },
-  {
-    title: "Modules",
-    concept: "mod groups related code into a namespace. Use :: to reach items inside it.",
-    code: ["mod shapes {", "    pub fn area() -> i32 { 4 }", "}"],
-    quiz: {
-      type: "mc",
-      q: "How do you call area() inside mod shapes from outside it?",
-      choices: ["shapes.area()", "shapes::area()", "shapes->area()", "shapes:area()"],
-      answer: 1,
-      explain: "Rust uses :: to walk into a module's path, so it's shapes::area()."
-    }
-  },
-  {
-    title: "Traits",
-    concept: "A trait defines shared behavior that different types can implement, like an interface.",
-    code: ["trait Speak {", "    fn say(&self) -> String;", "}"],
-    quiz: {
-      type: "tf",
-      q: "True or false: a trait can be implemented by more than one type.",
-      answer: true,
-      explain: "True — that's the point of traits. Many different types can share the same behavior."
-    }
-  }
-];
+// ---------- CONTENT: 17 chapters, ~9 in-depth segments each ----------
+const CHAPTERS = [{"title": "What Rust Is", "segments": [{"title": "A Systems Language", "concept": "Rust is a systems programming language for building fast, reliable software such as command-line tools, servers, and embedded programs. It gives you close control without giving up safety.", "code": ["fn main() {", "    println!(\"Rust is ready\");", "}"], "quiz": {"type": "mc", "q": "What kind of work is Rust designed for?", "choices": ["Only web page styling", "Fast, reliable systems software", "Only spreadsheet formulas", "Only database queries"], "answer": 1, "explain": "Rust is designed for reliable and efficient software, including systems-level programs."}}, {"title": "Safe Memory Access", "concept": "Rust prevents many memory mistakes, such as using invalid data, through checks performed before the program runs. This safety does not require a garbage collector at runtime.", "code": null, "quiz": {"type": "tf", "q": "True or false: Rust needs a garbage collector to provide memory safety.", "answer": false, "explain": "Rust uses ownership and compile-time checking rather than a garbage collector to enforce memory safety."}}, {"title": "The Borrow Checker", "concept": "The borrow checker is the part of Rust's compiler that verifies how values are owned and accessed. It rejects code that could create unsafe memory access before it executes.", "code": null, "quiz": {"type": "mc", "q": "When does the borrow checker find a problem?", "choices": ["Before the program runs", "Only after a crash", "Only in release builds", "Only on another computer"], "answer": 0, "explain": "Borrow-checking rules are enforced by the compiler, so invalid ownership or access patterns are rejected before execution."}}, {"title": "No Runtime Tax", "concept": "Rust aims for zero-cost abstractions: convenient language features should not add runtime overhead compared with equivalent hand-written low-level code. You pay only for features you use.", "code": null, "quiz": {"type": "tf", "q": "True or false: zero-cost abstractions mean every Rust feature is free to compile.", "answer": false, "explain": "Zero-cost refers to runtime overhead, not compilation time. The goal is to avoid extra runtime cost for abstractions you use."}}, {"title": "Compiled Programs", "concept": "Rust is ahead-of-time compiled: source code is turned into a native executable before you run it. The executable can run without the Rust compiler being installed.", "code": ["fn main() {", "    println!(\"Compiled first\");", "}"], "quiz": {"type": "mc", "q": "What does ahead-of-time compiled mean here?", "choices": ["It runs as plain source", "It builds an executable before running", "It only runs in a browser", "It needs no source code"], "answer": 1, "explain": "Rust source is compiled into an executable first; running that executable is a separate step."}}, {"title": "Using rustc", "concept": "rustc is the Rust compiler. For a small file named main.rs, rustc main.rs produces an executable that you can run after compilation succeeds.", "code": null, "quiz": {"type": "mc", "q": "Which command compiles main.rs directly?", "choices": ["rustc main.rs", "rust main.rs", "run main.rs", "cargo print main.rs"], "answer": 0, "explain": "rustc is the compiler command, and it accepts the Rust source file to compile."}}, {"title": "Cargo Projects", "concept": "Cargo is Rust's build system and package manager. It creates projects, builds code, runs programs, and manages the libraries a project depends on.", "code": null, "quiz": {"type": "predict", "q": "What does this command do?", "code": ["cargo run"], "choices": ["Builds and runs the project", "Only formats source code", "Deletes the project", "Prints Rust's version"], "answer": 0, "explain": "cargo run compiles the current project when needed and then runs the resulting executable."}}, {"title": "Program Entry Point", "concept": "Every executable Rust program starts at a function named main. The fn keyword defines a function, and braces contain the code that belongs to that function.", "code": ["fn main() {", "    println!(\"Start here\");", "}"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn main() {", "    println!(\"Hi\");", "}"], "answer": true, "explain": "Yes. This defines the required main function and calls the printing macro inside it."}}, {"title": "Printing with Macros", "concept": "println! prints a line of text to the terminal. Its exclamation mark matters: println! is a macro, which is Rust syntax that generates code rather than a normal function call.", "code": ["fn main() {", "    println!(\"Hello!\");", "}"], "quiz": {"type": "predict", "q": "What does this program print?", "code": ["fn main() {", "    println!(\"Hello!\");", "}"], "choices": ["Hello!", "println!", "Nothing", "A compile error"], "answer": 0, "explain": "println! writes its string argument followed by a newline, so the terminal shows Hello!."}}]}, {"title": "let and Immutability", "segments": [{"title": "Binding a Name", "concept": "Use let to bind a value to a name. Rust usually infers the value's type, so let score = 10 creates a binding you can use later in the same scope.", "code": ["let score = 10;", "println!(\"{score}\");"], "quiz": {"type": "mc", "q": "Which keyword creates a variable binding?", "choices": ["let", "make", "var", "bind"], "answer": 0, "explain": "Rust uses let to introduce a name and bind it to a value."}}, {"title": "Immutable by Default", "concept": "A let binding cannot be reassigned unless you explicitly opt in to mutability. This default lets the compiler guarantee that a value promised not to change will not change.", "code": ["let x = 5;", "println!(\"{x}\");"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn main() {", "    let x = 5;", "    x = 6;", "}"], "answer": false, "explain": "No. A binding made with let is immutable unless it includes mut."}}, {"title": "Why Immutability Helps", "concept": "Immutable values are easier to reason about because they keep the value you assigned. This reduces accidental changes and makes shared or concurrent code safer to understand.", "code": null, "quiz": {"type": "tf", "q": "True or false: immutability can help prevent accidental state changes.", "answer": true, "explain": "When a binding cannot change, readers and the compiler can rely on its original value through its scope."}}, {"title": "Shadowing Names", "concept": "Writing let again with the same name creates a new binding that shadows the earlier one. After the new binding, that name refers to the newer value.", "code": ["let x = 5;", "let x = x + 1;", "println!(\"{x}\");"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["fn main() {", "    let x = 2;", "    let x = x + 3;", "    println!(\"{x}\");", "}"], "choices": ["2", "3", "5", "A compile error"], "answer": 2, "explain": "The second let makes a new x from the first x plus 3, so the visible binding holds 5."}}, {"title": "Changing Types Safely", "concept": "Because shadowing creates a fresh binding, the new value may have a different type. This is useful for transforming a value while keeping one meaningful name.", "code": ["let spaces = \"   \";", "let spaces = spaces.len();", "println!(\"{spaces}\");"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn main() {", "    let word = \"hi\";", "    let word = word.len();", "}"], "answer": true, "explain": "Yes. The second let creates a new word binding, so it may change from &str to usize."}}, {"title": "Bindings Have Scope", "concept": "A binding exists from its let statement until the end of its enclosing block. Curly braces make a nested block, where names can temporarily shadow outer bindings.", "code": ["let x = 1;", "{", "    let x = 2;", "    println!(\"{x}\");", "}"], "quiz": {"type": "predict", "q": "What does the final line print?", "code": ["fn main() {", "    let x = 1;", "    { let x = 2; }", "    println!(\"{x}\");", "}"], "choices": ["1", "2", "12", "A compile error"], "answer": 0, "explain": "The inner x ends with its block. The outer x remains visible afterward and still holds 1."}}, {"title": "Declaring Constants", "concept": "A const names a value that can never change and must include a type annotation. Constants use constant expressions and conventionally have uppercase names with underscores.", "code": ["const MAX: u32 = 100;", "println!(\"{MAX}\");"], "quiz": {"type": "mc", "q": "Which constant declaration is valid?", "choices": ["const MAX = 10;", "const mut MAX: u32 = 10;", "const MAX: u32 = 10;", "let const MAX: u32 = 10;"], "answer": 2, "explain": "Constants require const, a type annotation, and no mut keyword."}}, {"title": "Constants and let", "concept": "A constant differs from a let binding: its type is always written, it cannot be mutable, and it can be declared in any scope. A let binding can use inferred types.", "code": null, "quiz": {"type": "tf", "q": "True or false: a const declaration may omit its type annotation.", "answer": false, "explain": "Constants always require an explicit type, even when the value would make the type obvious."}}, {"title": "Shadowing Versus Assignment", "concept": "Shadowing repeats let and makes a new binding; assignment changes an existing mutable binding. Prefer shadowing after a transformation when the earlier value should no longer be used.", "code": ["let n = 4;", "let n = n * 2;", "println!(\"{n}\");"], "quiz": {"type": "mc", "q": "Which line shadows an existing x?", "choices": ["x = 8;", "let x = 8;", "mut x = 8;", "const x = 8;"], "answer": 1, "explain": "Repeating let with the same name introduces a new binding and shadows the prior x."}}]}, {"title": "mut", "segments": [{"title": "Opting Into Change", "concept": "Put mut between let and a name to make that binding mutable. The binding can then be reassigned to another value of the same type during its scope.", "code": ["let mut score = 0;", "score = 1;", "println!(\"{score}\");"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn main() {", "    let mut n = 1;", "    n = 2;", "}"], "answer": true, "explain": "Yes. mut explicitly permits reassignment of n."}}, {"title": "mut Keeps the Type", "concept": "Mutability permits a new value, not a new type. A mutable integer binding can receive another integer, but assigning text to it is still a compile-time type mismatch.", "code": ["let mut count = 1;", "count = 2;", "println!(\"{count}\");"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn main() {", "    let mut x = 1;", "    x = \"one\";", "}"], "answer": false, "explain": "No. mut allows reassignment but does not change x's inferred integer type."}}, {"title": "Mutation Versus Shadowing", "concept": "Mutation updates one existing binding, while shadowing introduces another binding with let. Use mutation for changing state; use shadowing for a completed transformation or type change.", "code": ["let mut x = 3;", "x = x + 1;", "let x = x * 2;"], "quiz": {"type": "mc", "q": "Which form creates a new binding?", "choices": ["x = x + 1;", "let x = x + 1;", "mut x = x + 1;", "change x = x + 1;"], "answer": 1, "explain": "A repeated let creates a new binding. Plain assignment changes an already mutable binding."}}, {"title": "Limit Mutable State", "concept": "Keep bindings immutable unless they truly need to change. Small, clearly scoped uses of mut make a program easier to inspect because possible changes are visible in its declarations.", "code": null, "quiz": {"type": "tf", "q": "True or false: Rust encourages marking every binding mut just in case.", "answer": false, "explain": "Rust makes bindings immutable by default, so mut should communicate an actual need to change a value."}}, {"title": "Updating a Counter", "concept": "Mutable bindings are useful for state that naturally evolves, such as a counter. You can use the current value on the right side and assign the computed result back to the name.", "code": ["let mut count = 0;", "count = count + 1;", "println!(\"{count}\");"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["fn main() {", "    let mut n = 4;", "    n = n + 2;", "    println!(\"{n}\");", "}"], "choices": ["4", "6", "42", "A compile error"], "answer": 1, "explain": "n begins at 4, then the reassignment stores 4 + 2, so println! prints 6."}}, {"title": "Mutable Function Parameters", "concept": "A function parameter can be declared mut when the function needs to reassign its local parameter binding. That change affects only the parameter inside that function, not the caller's binding.", "code": ["fn double(mut n: i32) {", "    n = n * 2;", "    println!(\"{n}\");", "}"], "quiz": {"type": "tf", "q": "True or false: changing a mut i32 parameter changes the caller's i32 binding.", "answer": false, "explain": "This parameter is a local binding. Reassigning it changes only the value used inside the function."}}, {"title": "Mutable Compound Values", "concept": "Mutability applies to the binding, so a mutable array binding can have an element replaced. Without mut on the array's binding, changing one of its elements is rejected.", "code": ["let mut a = [1, 2];", "a[0] = 9;", "println!(\"{}\", a[0]);"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn main() {", "    let a = [1, 2];", "    a[0] = 9;", "}"], "answer": false, "explain": "No. Replacing an array element mutates the array, but its binding was not declared mut."}}, {"title": "Mutable References Preview", "concept": "Later, Rust lets a function borrow permission to change someone else's value with a mutable reference written &mut. Borrowing rules ensure that this temporary access stays safe.", "code": null, "quiz": {"type": "mc", "q": "What does &mut communicate at a glance?", "choices": ["A mutable borrowed access", "An immutable constant", "A floating-point value", "A macro call"], "answer": 0, "explain": "&mut is Rust syntax for a mutable reference, which is a borrowed way to access and change a value."}}, {"title": "Read Compiler Errors", "concept": "If Rust says you cannot assign to an immutable variable, decide whether changing that same binding is really intended. Add mut only when mutation is clearer than creating a new binding.", "code": null, "quiz": {"type": "mc", "q": "What is the first question after an immutability error?", "choices": ["Should this value really change?", "Should I remove every let?", "Should I use a different language?", "Should I ignore the compiler?"], "answer": 0, "explain": "The compiler error highlights a design choice: either declare intentional mutation or keep the old value and create a new binding."}}]}, {"title": "Basic Types", "segments": [{"title": "Types Describe Values", "concept": "Every Rust value has a type, and Rust checks types at compile time. The compiler often infers a type from a value, but you can write an annotation when needed.", "code": ["let count: i32 = 7;", "let price = 2.5;", "println!(\"{count} {price}\");"], "quiz": {"type": "mc", "q": "What does : i32 do in let n: i32 = 5?", "choices": ["Names a macro", "Annotates n's type", "Makes n mutable", "Prints n"], "answer": 1, "explain": "The colon followed by i32 explicitly tells Rust that n is a 32-bit signed integer."}}, {"title": "Signed and Unsigned", "concept": "Integer types start with i for signed values and u for unsigned values. Their suffix gives the bit width, such as i8, i32, u64, or the platform-sized usize.", "code": ["let debt: i32 = -10;", "let lives: u8 = 3;", "println!(\"{debt} {lives}\");"], "quiz": {"type": "mc", "q": "Which type can store a negative number?", "choices": ["u8", "u32", "i32", "usize"], "answer": 2, "explain": "Signed integer types begin with i, so i32 can represent negative as well as positive values."}}, {"title": "Integer Defaults", "concept": "An unsuffixed integer literal is usually inferred as i32 when Rust has no other clues. Add a type annotation or suffix when an exact integer type matters.", "code": ["let a = 42;", "let b = 42u8;", "println!(\"{a} {b}\");"], "quiz": {"type": "tf", "q": "True or false: an unconstrained integer literal defaults to i32.", "answer": true, "explain": "When context does not determine another integer type, Rust infers i32 for an integer literal."}}, {"title": "Floating Point Numbers", "concept": "Rust has f32 and f64 floating-point types. A decimal literal is normally f64, which gives more precision and is typically just as fast on modern CPUs.", "code": ["let x = 2.0;", "let y: f32 = 3.0;", "println!(\"{x} {y}\");"], "quiz": {"type": "mc", "q": "What type is 2.0 inferred as by default?", "choices": ["i32", "f32", "f64", "u8"], "answer": 2, "explain": "Rust infers f64 for a floating-point literal unless context or an annotation requests another type."}}, {"title": "Boolean Values", "concept": "The bool type represents exactly two values: true and false. Booleans record yes-or-no state and are commonly used by later control-flow expressions such as if.", "code": ["let ready: bool = true;", "println!(\"{ready}\");"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["fn main() {", "    let ready = false;", "    println!(\"{ready}\");", "}"], "choices": ["true", "false", "0", "A compile error"], "answer": 1, "explain": "A bool prints as its Boolean value, and ready was bound to false."}}, {"title": "Unicode Characters", "concept": "A char holds one Unicode scalar value and uses single quotes, unlike a string literal's double quotes. Rust chars are four bytes, so they can represent far more than ASCII.", "code": ["let letter: char = 'ℤ';", "let cat = '😻';", "println!(\"{letter} {cat}\");"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn main() {", "    let c: char = \"z\";", "}"], "answer": false, "explain": "No. Double quotes create a string slice; a char must use single quotes, as in 'z'."}}, {"title": "Tuples Group Values", "concept": "A tuple groups values of possibly different types in a fixed-size collection. You can access an element with a dot and its zero-based position, such as pair.0.", "code": ["let pair = (7, true);", "println!(\"{}\", pair.0);"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["fn main() {", "    let pair = (\"ok\", 9);", "    println!(\"{}\", pair.1);", "}"], "choices": ["ok", "9", "(ok, 9)", "A compile error"], "answer": 1, "explain": "Tuple indexing starts at zero, so pair.1 selects the second element, which is 9."}}, {"title": "Arrays Stay Fixed", "concept": "An array stores values of one type and has a fixed length. Use square brackets to create it, and use a zero-based index in brackets to read an element.", "code": ["let days = [1, 2, 3];", "println!(\"{}\", days[0]);"], "quiz": {"type": "mc", "q": "What is the first valid index for an array?", "choices": ["0", "1", "The array length", "-1"], "answer": 0, "explain": "Rust array indexes are zero-based, so index 0 selects the first element."}}, {"title": "Overflow Is Checked", "concept": "A number must fit its integer type. In debug builds, overflowing arithmetic causes a runtime panic; release builds wrap by default, so intentional wrapping should use explicit methods.", "code": ["let max: u8 = 255;", "println!(\"{max}\");"], "quiz": {"type": "tf", "q": "True or false: debug builds normally panic when integer arithmetic overflows.", "answer": true, "explain": "Rust includes overflow checks in debug builds, causing an overflowing arithmetic operation to panic at runtime."}}]}, {"title": "String vs &str", "segments": [{"title": "Two Text Forms", "concept": "String owns growable UTF-8 text, while &str is a borrowed view of UTF-8 text stored elsewhere. String literals such as \"hi\" have the type &str.", "code": ["let owned: String = String::from(\"hi\");", "let view: &str = \"hi\";", "println!(\"{owned} {view}\");"], "quiz": {"type": "mc", "q": "Which type owns growable text?", "choices": ["String", "&str", "char", "bool"], "answer": 0, "explain": "String is the owned, growable standard-library text type. An &str is a borrowed string slice."}}, {"title": "String Literals Borrow", "concept": "A string literal is embedded in the program's binary and is a string slice, &str. It is not a mutable owned String, even though you can print and pass it like text.", "code": ["let greeting: &str = \"hello\";", "println!(\"{greeting}\");"], "quiz": {"type": "tf", "q": "True or false: the literal \"hello\" is a String value by default.", "answer": false, "explain": "A Rust string literal has type &str. It is a borrowed view into text stored in the program binary."}}, {"title": "Creating Owned Text", "concept": "Use String::from on a string literal when you need an owned String. Calling to_string() on text is another common way to create the same kind of owned, growable value.", "code": ["let a = String::from(\"hello\");", "let b = \"world\".to_string();", "println!(\"{a} {b}\");"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn main() {", "    let s = \"hi\".to_string();", "    println!(\"{s}\");", "}"], "answer": true, "explain": "Yes. to_string() creates an owned String from the string slice literal."}}, {"title": "Borrowing as a Slice", "concept": "Use as_str() to borrow a &str view from a String without transferring ownership. The String stays owned by its variable and can still be used while that borrow is valid.", "code": ["let name = String::from(\"Ada\");", "let view = name.as_str();", "println!(\"{view}\");"], "quiz": {"type": "mc", "q": "What type does name.as_str() provide?", "choices": ["String", "&str", "char", "usize"], "answer": 1, "explain": "as_str() borrows a string slice view, whose type is &str, from the String."}}, {"title": "Growing a String", "concept": "A mutable String can grow with push_str, which appends a string slice. The appended slice is borrowed, so a String used as the source remains available afterward.", "code": ["let mut s = String::from(\"hello\");", "s.push_str(\"!\");", "println!(\"{s}\");"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["fn main() {", "    let mut s = String::from(\"go\");", "    s.push_str(\"!\");", "    println!(\"{s}\");", "}"], "choices": ["go", "go!", "!go", "A compile error"], "answer": 1, "explain": "push_str appends its &str argument to the mutable String, producing go!."}}, {"title": "Length Means Bytes", "concept": "The len method on String and &str reports UTF-8 bytes, not human-perceived characters. ASCII letters use one byte, but many Unicode scalar values require multiple bytes.", "code": ["let s = \"hé\";", "println!(\"{}\", s.len());"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["fn main() {", "    let s = \"é\";", "    println!(\"{}\", s.len());", "}"], "choices": ["1", "2", "4", "A compile error"], "answer": 1, "explain": "é uses two bytes in UTF-8, and len reports the number of bytes."}}, {"title": "Adding Strings", "concept": "The + operator combines Strings, but it moves the left-hand String into the result. It borrows the right-hand text as a slice, so the right-hand String remains usable.", "code": ["let a = String::from(\"hi \");", "let b = String::from(\"there\");", "let c = a + &b;", "println!(\"{c} {b}\");"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn main() {", "    let a = String::from(\"a\");", "    let _c = a + \"b\";", "    println!(\"{a}\");", "}"], "answer": false, "explain": "No. + moves its left-hand String, so a is no longer valid after creating c."}}, {"title": "Choose Function Inputs", "concept": "Use &str for a function that only needs to read text, because callers can pass literals and borrowed Strings. Use String when the function must own, store, or return that text.", "code": ["fn show(text: &str) {", "    println!(\"{text}\");", "}"], "quiz": {"type": "mc", "q": "Which parameter fits a read-only text function?", "choices": ["text: &str", "text: char", "text: bool", "text: i32"], "answer": 0, "explain": "&str is a flexible borrowed text input; both literals and String values can provide a string slice."}}, {"title": "No String Indexing", "concept": "Rust does not allow s[0] on a String because UTF-8 characters can occupy different numbers of bytes. Use chars() when you need Unicode scalar values, or bytes() for raw bytes.", "code": ["let s = \"hi\";", "let _chars = s.chars();"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn main() {", "    let s = String::from(\"hi\");", "    let first = s[0];", "}"], "answer": false, "explain": "No. Rust does not support integer indexing on String because UTF-8 text has variable-width characters."}}]}, {"title": "Functions", "segments": [{"title": "Define and Call", "concept": "Define a function with fn, a name, parentheses, and braces. A function can call another visible function by writing its name and parentheses; definitions may appear before or after callers.", "code": ["fn start() {", "    greet();", "}", "fn greet() { println!(\"hi\"); }"], "quiz": {"type": "mc", "q": "Which keyword starts a function definition?", "choices": ["func", "fn", "function", "def"], "answer": 1, "explain": "Rust uses fn before the function name. A call uses the name followed by parentheses."}}, {"title": "Snake Case Names", "concept": "Rust convention writes function names in snake_case: lowercase words separated by underscores. Clear names such as print_total make code easier to scan and follow.", "code": ["fn print_total() {", "    println!(\"total\");", "}"], "quiz": {"type": "tf", "q": "print_total is the usual Rust style for a multiword function name.", "answer": true, "explain": "Rust convention is snake_case for function names, with lowercase words separated by underscores."}}, {"title": "Typed Parameters", "concept": "Parameters are named inputs in a function definition. Every parameter needs a type annotation, written after its name, so callers know what values the function accepts.", "code": ["fn show(n: i32) {", "    println!(\"{n}\");", "}", "show(7);"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn show(n) {", "    println!(\"{n}\");", "}"], "answer": false, "explain": "No. Rust requires a type annotation for each function parameter, such as n: i32."}}, {"title": "Several Inputs", "concept": "A function can accept more than one parameter. Separate parameter declarations with commas, and pass arguments in the same order when calling the function.", "code": ["fn add(a: i32, b: i32) {", "    println!(\"{}\", a + b);", "}", "add(2, 3);"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["fn add(a: i32, b: i32) {", "    println!(\"{}\", a + b);", "}", "add(2, 3);"], "choices": ["23", "5", "Compile error", "a + b"], "answer": 1, "explain": "The arguments 2 and 3 bind to a and b, so their sum is 5."}}, {"title": "Return Type Arrow", "concept": "Write -> followed by a type after the parameter list when a function returns a value. The return type describes the value that the caller receives.", "code": ["fn five() -> i32 {", "    5", "}"], "quiz": {"type": "mc", "q": "What does -> i32 declare?", "choices": ["One i32 parameter", "An i32 return value", "A mutable i32", "A printed i32"], "answer": 1, "explain": "The arrow and type declare the function's return type. Parameters appear inside the parentheses."}}, {"title": "Final Expression", "concept": "The final expression in a function becomes its return value when it has no semicolon. This implicit return is common in Rust and must match the declared return type.", "code": ["fn plus_one(x: i32) -> i32 {", "    x + 1", "}"], "quiz": {"type": "predict", "q": "What does plus_one(4) return?", "code": ["fn plus_one(x: i32) -> i32 {", "    x + 1", "}", "plus_one(4)"], "choices": ["4", "5", "()", "Compile error"], "answer": 1, "explain": "x + 1 is the last expression without a semicolon, so it returns 5."}}, {"title": "Statements and Expressions", "concept": "Statements perform actions and do not produce a usable value; let bindings are statements. Expressions evaluate to values, including numbers, function calls, and blocks without a trailing semicolon.", "code": ["let y = {", "    let x = 3;", "    x + 1", "};"], "quiz": {"type": "mc", "q": "What value is assigned to y?", "choices": ["3", "4", "()", "Compile error"], "answer": 1, "explain": "The block's last expression is x + 1, which evaluates to 4 and becomes the block value."}}, {"title": "Explicit Return", "concept": "Use return followed by a value to leave a function early. Otherwise, Rust returns the final expression, so a semicolon there would make the function return unit instead.", "code": ["fn first() -> i32 {", "    return 1;", "}"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn one() -> i32 {", "    1;", "}"], "answer": false, "explain": "No. The semicolon turns 1 into a statement, so the body evaluates to (), not the required i32."}}, {"title": "Unit and Self Preview", "concept": "A function with no returned value evaluates to the unit type, (). Later, methods use a first parameter named self to represent the value receiving a call.", "code": ["fn announce() {", "    println!(\"ready\");", "}"], "quiz": {"type": "tf", "q": "A function with no return expression implicitly returns ().", "answer": true, "explain": "Without a tail expression or return, a function's result is the unit value ()."}}]}, {"title": "if Expressions", "segments": [{"title": "Basic If", "concept": "An if expression checks a condition and runs its block only when the condition is true. Put the condition after if and the controlled code inside braces.", "code": ["let n = 3;", "if n < 5 {", "    println!(\"small\");", "}"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let n = 3;", "if n < 5 {", "    println!(\"small\");", "}"], "choices": ["small", "large", "true", "Nothing"], "answer": 0, "explain": "Because 3 is less than 5, the condition is true and the if block runs."}}, {"title": "Boolean Conditions", "concept": "An if condition must evaluate to bool. Rust does not treat integers or other values as automatically true or false, so write a comparison such as n != 0.", "code": ["let n = 3;", "if n != 0 {", "    println!(\"nonzero\");", "}"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let n = 3;", "if n {", "    println!(\"yes\");", "}"], "answer": false, "explain": "No. n is an integer, but an if condition must have type bool."}}, {"title": "Else Alternative", "concept": "Add else to run an alternative block when the if condition is false. Exactly one of the two blocks runs, depending on the Boolean condition.", "code": ["let n = 8;", "if n < 5 {", "    println!(\"small\");", "} else { println!(\"large\"); }"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let n = 8;", "if n < 5 {", "    println!(\"small\");", "} else { println!(\"large\"); }"], "choices": ["small", "large", "Both lines", "Nothing"], "answer": 1, "explain": "The condition is false for 8, so Rust skips the if block and runs the else block."}}, {"title": "If Produces Values", "concept": "Because if is an expression, you can assign its result with let. The value of the selected branch becomes the value of the whole if expression.", "code": ["let yes = true;", "let n = if yes { 5 } else { 6 };"], "quiz": {"type": "mc", "q": "When yes is true, what value is n?", "choices": ["true", "5", "6", "()"], "answer": 1, "explain": "The true branch runs and its expression, 5, becomes the value assigned to n."}}, {"title": "Matching Arm Types", "concept": "When an if expression supplies a value, every possible branch must produce the same type. A variable needs one known type so Rust can check later uses.", "code": ["let ok = true;", "let n = if ok { 5 } else { 6 };"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let ok = true;", "let v = if ok { 5 } else { \"six\" };"], "answer": false, "explain": "No. One branch produces i32 and the other produces &str, so the if expression has incompatible branch types."}}, {"title": "Else If Chain", "concept": "Use else if to test another condition when an earlier one is false. Rust checks conditions in order and runs the first block whose condition is true.", "code": ["let n = 0;", "if n > 0 { println!(\"plus\");", "} else if n < 0 { println!(\"minus\");", "} else { println!(\"zero\"); }"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let n = -2;", "if n > 0 { println!(\"plus\");", "} else if n < 0 { println!(\"minus\");", "} else { println!(\"zero\"); }"], "choices": ["plus", "minus", "zero", "Nothing"], "answer": 1, "explain": "The first condition is false, then n < 0 is true, so the second block runs."}}, {"title": "If Without Else", "concept": "Without else, a false condition simply skips the if block. Such an if evaluates to (), so use it for side effects rather than to calculate a value for a binding.", "code": ["let n = 0;", "if n != 0 {", "    println!(\"nonzero\");", "}"], "quiz": {"type": "tf", "q": "An if without else is useful when you only need an action when its condition is true.", "answer": true, "explain": "If the condition is false, Rust skips the block. The expression has unit value rather than an alternate calculated value."}}, {"title": "Nested Choices", "concept": "An if expression can appear inside another if block or branch. Inner choices run only after control reaches the surrounding block, letting you refine a decision.", "code": ["let n = 4;", "if n > 0 {", "  if n % 2 == 0 { println!(\"even\"); }", "}"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let n = 4;", "if n > 0 {", "  if n % 2 == 0 { println!(\"even\"); }", "}"], "choices": ["even", "odd", "Nothing", "Compile error"], "answer": 0, "explain": "Both conditions are true: 4 is positive and its remainder after division by 2 is zero."}}, {"title": "Return With If", "concept": "An if expression can be a function's final expression. Give both branches the declared return type, and the selected branch becomes the function's returned value.", "code": ["fn sign(n: i32) -> i32 {", "    if n >= 0 { 1 } else { -1 }", "}"], "quiz": {"type": "mc", "q": "What does sign(-3) return?", "choices": ["-3", "0", "1", "-1"], "answer": 3, "explain": "For -3, n >= 0 is false, so the else expression -1 is returned."}}]}, {"title": "Ownership", "segments": [{"title": "Three Core Rules", "concept": "Every Rust value has one owner at a time. When that owner goes out of scope, Rust drops the value, automatically cleaning up resources it owns.", "code": ["{", "    let s = String::from(\"hi\");", "    println!(\"{s}\");", "}"], "quiz": {"type": "mc", "q": "How many owners can a value have at one time?", "choices": ["Zero", "One", "Two", "Any number"], "answer": 1, "explain": "Rust's ownership rules allow exactly one owner for each value at a time."}}, {"title": "Stack and Heap", "concept": "Fixed-size values can live on the stack, while growable data such as String uses heap storage. A String keeps heap-management data while owning its text allocation.", "code": ["let n = 5;", "let s = String::from(\"hello\");"], "quiz": {"type": "tf", "q": "A String can manage heap data because its text size may change at runtime.", "answer": true, "explain": "Unlike a fixed-size integer, a growable String needs heap allocation for text whose size is not fixed at compile time."}}, {"title": "Scope Ends Ownership", "concept": "A variable is valid from its declaration until its scope ends. At the closing brace, Rust automatically calls drop for an owned value that has not moved elsewhere.", "code": ["{", "    let s = String::from(\"bye\");", "    println!(\"{s}\");", "}"], "quiz": {"type": "mc", "q": "When does s stop being valid here?", "choices": ["After println!", "At the closing brace", "After String::from", "Never"], "answer": 1, "explain": "The variable remains valid through the block and goes out of scope at its closing brace."}}, {"title": "Assignment Moves", "concept": "Assigning a non-Copy String to another variable moves ownership instead of duplicating heap text. The new binding owns the value, and the old binding cannot be used.", "code": ["let s1 = String::from(\"hi\");", "let s2 = s1;", "println!(\"{s2}\");"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let s1 = String::from(\"hi\");", "let s2 = s1;", "println!(\"{s1}\");"], "answer": false, "explain": "No. Ownership moved from s1 to s2, so s1 is no longer a valid value to print."}}, {"title": "Clone Deeply", "concept": "Call clone() when you truly need an independent copy of heap data. Cloning a String copies its text allocation, so both the original and the new value remain valid.", "code": ["let s1 = String::from(\"hi\");", "let s2 = s1.clone();", "println!(\"{s1} {s2}\");"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let s1 = String::from(\"hi\");", "let s2 = s1.clone();", "println!(\"{s1} {s2}\");"], "answer": true, "explain": "Yes. clone creates a separate String allocation, leaving s1 valid as well as s2."}}, {"title": "Into a Function", "concept": "Passing a value to a function uses the same ownership rules as assignment. A String parameter takes ownership, so the caller cannot use that String after the call.", "code": ["fn eat(s: String) {", "    println!(\"{s}\");", "}", "let s = String::from(\"hi\");", "eat(s);"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn eat(s: String) {}", "let s = String::from(\"hi\");", "eat(s);", "println!(\"{s}\");"], "answer": false, "explain": "No. Passing s to a String parameter moves its ownership into eat, so the caller's s cannot be used."}}, {"title": "Return Transfers Ownership", "concept": "Returning an owned value transfers ownership to the caller. The caller's binding becomes the new owner, so the returned value stays valid after the function's local scope ends.", "code": ["fn make() -> String {", "    String::from(\"hi\")", "}", "let s = make();"], "quiz": {"type": "tf", "q": "Returning a String from a function can transfer its ownership to the caller.", "answer": true, "explain": "The returned String moves out of the function and into the caller's binding instead of being dropped at the function end."}}, {"title": "Return Multiple Values", "concept": "A tuple can return several values together, including an owned value and related data. This can hand ownership back while also returning a computed result from a function.", "code": ["fn label() -> (String, i32) {", "    (String::from(\"hi\"), 2)", "}", "let (s, n) = label();"], "quiz": {"type": "mc", "q": "What does label return?", "choices": ["Only a String", "Only an i32", "A String and an i32 tuple", "A reference"], "answer": 2, "explain": "The parentheses and comma create a tuple containing both the owned String and the i32."}}, {"title": "Safe Cleanup", "concept": "Moves ensure only the current owner cleans up heap data. This prevents two bindings from freeing the same allocation and makes use-after-move errors compile-time errors.", "code": ["let s1 = String::from(\"hi\");", "let s2 = s1;", "println!(\"{s2}\");"], "quiz": {"type": "mc", "q": "What bug does invalidating s1 help prevent?", "choices": ["Integer overflow", "Double free", "Slow printing", "Missing semicolon"], "answer": 1, "explain": "If both bindings freed the same heap allocation, a double free could cause memory corruption. Moving leaves one owner."}}]}, {"title": "Move vs Copy", "segments": [{"title": "Copy Keeps Original", "concept": "Types with the Copy trait duplicate their value on assignment instead of moving it. The original binding remains valid, which is useful for small fixed-size values like i32.", "code": ["let x = 5;", "let y = x;", "println!(\"{x} {y}\");"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let x = 5;", "let y = x;", "println!(\"{x} {y}\");"], "answer": true, "explain": "Yes. i32 implements Copy, so assigning it to y copies the value and leaves x valid."}}, {"title": "Common Copy Types", "concept": "Integer, floating-point, bool, and char types implement Copy. These values have a known fixed size, so duplicating them is cheap and does not require an explicit clone.", "code": ["let ok = true;", "let also_ok = ok;", "println!(\"{also_ok}\");"], "quiz": {"type": "mc", "q": "Which type commonly implements Copy?", "choices": ["String", "i32", "Vec<i32>", "Most heap allocations"], "answer": 1, "explain": "An i32 is a fixed-size scalar value and implements Copy. String and growable collections own heap resources."}}, {"title": "Copying Tuples", "concept": "A tuple is Copy only when every item inside it is Copy. For example, (i32, bool) copies automatically, but adding a String makes the whole tuple non-Copy.", "code": ["let pair = (2, true);", "let other = pair;", "println!(\"{:?}\", pair);"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let pair = (2, String::from(\"x\"));", "let other = pair;", "println!(\"{:?}\", pair);"], "answer": false, "explain": "No. The tuple contains a non-Copy String, so assigning pair moves the entire tuple to other."}}, {"title": "Non-Copy Strings", "concept": "String does not implement Copy because it owns heap data and has cleanup work. Assigning it moves ownership, avoiding an automatic costly deep copy and preventing double cleanup.", "code": ["let a = String::from(\"hi\");", "let b = a;", "println!(\"{b}\");"], "quiz": {"type": "tf", "q": "String assignment automatically makes a deep copy of its text.", "answer": false, "explain": "String assignment moves ownership. Rust does not automatically deep-copy heap data; use clone when a separate copy is needed."}}, {"title": "Clone Is Explicit", "concept": "Copy happens automatically for Copy types, but clone() is an explicit request for duplication. Calling clone on a String makes a separate owned allocation, which can cost more work.", "code": ["let a = String::from(\"hi\");", "let b = a.clone();", "println!(\"{a} {b}\");"], "quiz": {"type": "mc", "q": "How do you create an independent String copy?", "choices": ["let b = a;", "let b = Copy(a);", "let b = a.clone();", "let b = &a;"], "answer": 2, "explain": "clone explicitly duplicates the String's heap data, allowing both a and b to remain owned values."}}, {"title": "Copy Into Functions", "concept": "Passing a Copy value to a function copies it into the parameter. The caller still owns and can use its original value after the function call returns.", "code": ["fn show(n: i32) {", "    println!(\"{n}\");", "}", "let x = 4;", "show(x);"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn show(n: i32) {}", "let x = 4;", "show(x);", "println!(\"{x}\");"], "answer": true, "explain": "Yes. The i32 argument is copied into show, so x remains valid in the caller."}}, {"title": "Moves Into Functions", "concept": "Passing a non-Copy value such as String into a by-value parameter moves ownership into that function. The parameter owns it until it is returned or its scope ends.", "code": ["fn show(s: String) {", "    println!(\"{s}\");", "}", "let s = String::from(\"hi\");", "show(s);"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn show(s: String) {}", "let s = String::from(\"hi\");", "show(s);", "println!(\"{s}\");"], "answer": false, "explain": "No. String is not Copy, so passing it by value moves ownership to show and consumes the caller's binding."}}, {"title": "Deriving Copy", "concept": "A custom struct can derive Copy and Clone when all its fields are Copy. Write #[derive(Copy, Clone)] to opt in; types with owned heap data cannot qualify.", "code": ["#[derive(Copy, Clone)]", "struct Point { x: i32, y: i32 }", "let p = Point { x: 1, y: 2 };"], "quiz": {"type": "tf", "q": "A struct containing only i32 fields can derive Copy and Clone.", "answer": true, "explain": "Because i32 fields are Copy, the whole struct can be cheaply copied with #[derive(Copy, Clone)]."}}, {"title": "Diagnose a Move", "concept": "Using a non-Copy binding after it has moved is a compile error. Read the assignment or function call that consumed it, then use the new owner or clone before the move.", "code": ["let first = String::from(\"hi\");", "let second = first;", "println!(\"{second}\");"], "quiz": {"type": "mc", "q": "After let second = first for a String, which binding is valid?", "choices": ["Only first", "Only second", "Both", "Neither"], "answer": 1, "explain": "The assignment moves String ownership into second. first is invalid after the move, while second owns the value."}}]}, {"title": "Borrowing with &", "segments": [{"title": "References Borrow Values", "concept": "A reference uses & to point at a value without owning it. The original variable stays responsible for the value and can still be used after the borrow ends.", "code": ["fn len(s: &String) -> usize {", "    s.len()", "}"], "quiz": {"type": "mc", "q": "What happens when a function receives &String?", "choices": ["It owns the String", "It borrows the String", "It copies every String", "It deletes the String"], "answer": 1, "explain": "&String is an immutable reference. The caller keeps ownership of the String."}}, {"title": "Many Readers", "concept": "An immutable reference, written &T, lets code read a value but not change it. Rust permits many immutable references to the same value at one time.", "code": ["let text = String::from(\"hi\");", "let a = &text;", "let b = &text;", "println!(\"{} {}\", a, b);"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let n = 7;", "let a = &n;", "let b = &n;", "println!(\"{}\", *a + *b);"], "choices": ["7", "14", "Compile error", "Nothing"], "answer": 1, "explain": "Both a and b are immutable references, so they may coexist. Dereferencing reads 7 from each reference."}}, {"title": "One Writer", "concept": "A mutable reference, written &mut T, allows changes through the reference. The owner variable must be declared mut before you can create this kind of borrow.", "code": ["fn add_mark(s: &mut String) {", "    s.push('!');", "}"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let mut s = String::from(\"go\");", "let r = &mut s;", "r.push('!');", "println!(\"{}\", s);"], "answer": true, "explain": "The mutable reference is no longer used after push, so Rust can end that borrow before println reads s."}}, {"title": "Exclusive Mutation", "concept": "At one moment, a value may have one mutable reference or any number of immutable references. A mutable borrow cannot overlap with any other borrow of that value.", "code": ["let mut s = String::from(\"hi\");", "let r = &mut s;", "r.push('!');"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let mut s = String::from(\"hi\");", "let read = &s;", "let write = &mut s;", "println!(\"{} {}\", read, write);"], "answer": false, "explain": "read is still used when write is created. Rust forbids an immutable and mutable reference to the same value from overlapping."}}, {"title": "Why Rules Matter", "concept": "The one-writer-or-many-readers rule prevents data races before a program runs. Readers cannot observe a value changing unexpectedly while they are using it.", "code": null, "quiz": {"type": "tf", "q": "Rust's borrowing checks can reject a possible data race at compile time.", "answer": true, "explain": "Overlapping mutable access is restricted by the borrow checker, which prevents common data-race conditions."}}, {"title": "Dereference with Star", "concept": "Use * to dereference a reference and access the value it points to. & creates a reference, while * follows that reference to the underlying value.", "code": ["let number = 4;", "let r = &number;", "println!(\"{}\", *r);"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let n = 9;", "let r = &n;", "println!(\"{}\", *r);"], "choices": ["n", "r", "9", "Compile error"], "answer": 2, "explain": "*r dereferences r, so it reads the i32 value 9 stored by n."}}, {"title": "Borrow Function Inputs", "concept": "Passing a reference to a function lets that function inspect or change data without taking it. This avoids a move when the caller still needs its owned value.", "code": ["fn show(s: &String) {", "    println!(\"{}\", s);", "}"], "quiz": {"type": "mc", "q": "Why pass &String to a read-only function?", "choices": ["To destroy the String", "To avoid moving ownership", "To make it mutable", "To create a new String"], "answer": 1, "explain": "A shared reference gives read access without transferring ownership from the caller."}}, {"title": "Reference Lifetimes", "concept": "Every reference must stay valid for as long as it is used. A function cannot return a reference to its own local value because that local value disappears when the function ends.", "code": ["fn make() -> String {", "    String::from(\"done\")", "}"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn bad() -> &String {", "    let s = String::from(\"no\");", "    &s", "}"], "answer": false, "explain": "s is dropped when bad ends, so a reference to s would dangle. Return the owned String instead."}}, {"title": "Borrow or Move", "concept": "Giving a String directly to a function moves ownership unless it is returned. Giving &String only borrows it, so the owner keeps the String and manages its lifetime.", "code": ["fn use_it(s: &String) {", "    println!(\"{}\", s);", "}"], "quiz": {"type": "tf", "q": "Passing &name to a function transfers ownership of name.", "answer": false, "explain": "&name creates a borrow. Passing name without & would move a non-Copy value such as String."}}]}, {"title": "Structs", "segments": [{"title": "Named Field Groups", "concept": "A struct defines one named type that groups related values. Each named field has its own type, making the meaning of each stored value clear.", "code": ["struct Point {", "    x: i32,", "    y: i32,", "}"], "quiz": {"type": "mc", "q": "What does a struct definition create?", "choices": ["A loop", "A named type with fields", "Only one value", "A function call"], "answer": 1, "explain": "A struct is a template for a new type whose instances hold the declared fields."}}, {"title": "Build an Instance", "concept": "Create a struct instance by writing its type name and supplying every field as field: value. The fields can be written in any order from the definition.", "code": ["let p = Point {", "    x: 3,", "    y: 4,", "};"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let p = Point { x: 3, y: 4 };", "println!(\"{}\", p.y);"], "choices": ["3", "4", "Point", "Compile error"], "answer": 1, "explain": "Dot notation selects a named field. The y field in this Point is 4."}}, {"title": "Field Shorthand", "concept": "When a variable has the exact same name as a struct field, field init shorthand lets you write just that name. It means the same thing as field: field.", "code": ["let x = 3;", "let y = 4;", "let p = Point { x, y };"], "quiz": {"type": "mc", "q": "In Point { x, y }, where does the x field get its value?", "choices": ["The type name", "The x variable", "A default value", "The y field"], "answer": 1, "explain": "Field shorthand uses a same-named variable as the field value, just like x: x."}}, {"title": "Read and Change Fields", "concept": "Use dot notation to read a field or assign a replacement value. To change any field, the entire struct instance must be declared mut, not just one field.", "code": ["let mut p = Point { x: 1, y: 2 };", "p.x = 8;", "println!(\"{}\", p.x);"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let p = Point { x: 1, y: 2 };", "p.x = 8;"], "answer": false, "explain": "p was not declared mut. Rust makes mutability a property of the whole struct instance."}}, {"title": "Update from Another", "concept": "Struct update syntax creates a new instance while taking remaining fields from another instance. Write explicit changed fields first and put ..other last; non-Copy fields may move.", "code": ["let b = Point {", "    x: 9,", "    ..a", "};"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let a = Point { x: 1, y: 2 };", "let b = Point { x: 9, ..a };", "println!(\"{}\", a.y);"], "answer": true, "explain": "i32 is Copy, so taking a.y for b copies it. The original a remains usable in this all-Copy struct."}}, {"title": "Tuple Structs", "concept": "A tuple struct gives a tuple a distinct type name but its fields have positions instead of names. Access its values with .0, .1, and other numeric indexes.", "code": ["struct Color(u8, u8, u8);", "let red = Color(255, 0, 0);", "println!(\"{}\", red.0);"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["struct Inches(u32);", "let width = Inches(12);", "println!(\"{}\", width.0);"], "choices": ["Inches", "0", "12", "Compile error"], "answer": 2, "explain": "Tuple struct fields are accessed by position. width.0 is the first stored value, 12."}}, {"title": "Unit-Like Structs", "concept": "A unit-like struct has a name but no fields, written with a semicolon. It creates a distinct type that can represent behavior or a marker without storing data.", "code": ["struct Marker;", "let m = Marker;"], "quiz": {"type": "tf", "q": "A unit-like struct is declared with empty curly braces: struct Marker {}.", "answer": false, "explain": "struct Marker {} is an empty named-field struct. A unit-like struct uses a semicolon: struct Marker;."}}, {"title": "Methods Read Self", "concept": "Methods are functions inside an impl block and are called with dot syntax. A first parameter of &self immutably borrows the instance so the method can read its fields.", "code": ["impl Point {", "    fn sum(&self) -> i32 {", "        self.x + self.y", "    }", "}"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let p = Point { x: 2, y: 5 };", "println!(\"{}\", p.sum());"], "choices": ["2", "5", "7", "Compile error"], "answer": 2, "explain": "sum reads both fields through &self and returns 2 + 5, which is 7."}}, {"title": "Associated Constructors", "concept": "An associated function lives in an impl block but has no self parameter, so no instance is needed to call it. These functions often build values and use Type::function syntax.", "code": ["impl Point {", "    fn new(x: i32, y: i32) -> Self {", "        Self { x, y }", "    }", "}"], "quiz": {"type": "mc", "q": "How do you call Point::new(1, 2)?", "choices": ["As an instance method", "With dot syntax", "With the type and ::", "Only inside impl"], "answer": 2, "explain": "new has no self receiver, so it is called through the type name: Point::new(1, 2)."}}]}, {"title": "Enums", "segments": [{"title": "Choose a Variant", "concept": "An enum defines a type whose value must be one of several named variants. Use the type name and :: to create a particular variant, such as Direction::North.", "code": ["enum Direction {", "    North,", "    South,", "}"], "quiz": {"type": "mc", "q": "Which expression creates the North variant?", "choices": ["North::Direction", "Direction::North", "Direction(North)", "new Direction"], "answer": 1, "explain": "Enum variants are namespaced by the enum type, so the constructor is Direction::North."}}, {"title": "Variants Carry Data", "concept": "Each enum variant can store data of its own shape. Tuple-like variant data travels with the variant, so one enum type can represent several related cases.", "code": ["enum IpAddr {", "    V4(u8, u8, u8, u8),", "    V6(String),", "}"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let ip = IpAddr::V4(127,0,0,1);", "match ip {", "  IpAddr::V4(a,..) => println!(\"{a}\"),", "  IpAddr::V6(_) => {}", "}"], "choices": ["127", "0", "v6", "Compile error"], "answer": 0, "explain": "The V4 pattern destructures its first stored value into a. That value is 127."}}, {"title": "Named Variant Fields", "concept": "A variant may use named fields like a small struct. This is useful when a variant needs several values whose roles should be clear at construction and during matching.", "code": ["enum Message {", "    Move { x: i32, y: i32 },", "    Quit,", "}"], "quiz": {"type": "mc", "q": "Which value constructs the Move variant?", "choices": ["Message::Move(1, 2)", "Message { x: 1, y: 2 }", "Message::Move { x: 1, y: 2 }", "Move::Message { x: 1 }"], "answer": 2, "explain": "A struct-like variant is constructed with the enum name, variant name, and named fields in braces."}}, {"title": "Optional Values", "concept": "Option<T> represents a value that might exist: Some(value) or None. Rust uses this enum instead of a null value, so missing data is visible in the type.", "code": ["let score = Some(10);", "let missing: Option<i32> = None;"], "quiz": {"type": "tf", "q": "None represents the absence of a value in Option<T>.", "answer": true, "explain": "Option has two variants: Some(T) for a present value and None for no value."}}, {"title": "No Hidden Null", "concept": "You cannot use an Option<T> as though it were automatically a T. Rust requires code to handle Some and None, preventing an unnoticed null-like value from being used directly.", "code": ["let maybe = Some(5);", "match maybe {", "    Some(n) => println!(\"{}\", n),", "    None => println!(\"none\"),", "}"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let x: Option<i32> = Some(5);", "let total = x + 1;", "println!(\"{}\", total);"], "answer": false, "explain": "x is Option<i32>, not i32. You must first handle the possibility of None and obtain the inner value safely."}}, {"title": "Match Enum Data", "concept": "match can select a variant and destructure the data attached to it in the same pattern. Each arm handles one possible enum form, making the cases explicit.", "code": ["match Message::Quit {", "    Message::Quit => println!(\"bye\"),", "    Message::Move { .. } => println!(\"move\"),", "}"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let m = Message::Move{x:2,y:3};", "match m {", "  Message::Move{x,..} => println!(\"{x}\"),", "  Message::Quit => {}", "}"], "choices": ["2", "3", "move", "Compile error"], "answer": 0, "explain": "The pattern matches Move and binds its x field. Here x contains 2."}}, {"title": "Methods on Enums", "concept": "Enums can have impl blocks just like structs. A method can receive &self and provide behavior that belongs naturally with the enum type, using dot call syntax.", "code": ["impl Direction {", "    fn show(&self) {", "        println!(\"direction\");", "    }", "}"], "quiz": {"type": "mc", "q": "Where do methods for an enum go?", "choices": ["Only in main", "In an impl EnumName block", "Inside a variant", "In a tuple"], "answer": 1, "explain": "An impl block associates methods and functions with its enum type, just as it does for a struct."}}, {"title": "Compare Variants", "concept": "To compare enum values with ==, derive PartialEq on the enum. For variants with data, equality compares both the chosen variant and its attached field values.", "code": ["#[derive(PartialEq)]", "enum Light { Red, Green }", "let same = Light::Red == Light::Red;"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["enum Light { Red, Green }", "let same = Light::Red == Light::Red;", "println!(\"{}\", same);"], "answer": false, "explain": "Enums do not automatically implement equality. Adding #[derive(PartialEq)] enables == for this enum."}}, {"title": "One Type, Many Shapes", "concept": "Different variants of one enum may hold no data, tuple data, or named fields. The enum keeps these alternatives under one type while preserving which form each value has.", "code": ["enum Event {", "    Stop,", "    Text(String),", "    Move { x: i32, y: i32 },", "}"], "quiz": {"type": "tf", "q": "Every variant in an enum must store the same kind of data.", "answer": false, "explain": "Each variant defines its own shape. An enum can mix unit-like, tuple-like, and struct-like variants."}}]}, {"title": "match", "segments": [{"title": "Cover Every Case", "concept": "A match expression must be exhaustive: its arms must handle every value the matched type can have. This makes unhandled enum variants and missing cases compile errors.", "code": ["match light {", "    Light::Red => println!(\"stop\"),", "    Light::Green => println!(\"go\"),", "}"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["enum Light { Red, Green }", "let light = Light::Red;", "match light {", "    Light::Red => println!(\"stop\"),", "}"], "answer": false, "explain": "The Green variant has no matching arm. Rust requires match to cover every possible Light value."}}, {"title": "Catch All with Underscore", "concept": "The _ pattern matches any value you do not need to inspect. It is a useful final catch-all arm that makes a match exhaustive without naming every remaining case.", "code": ["match n {", "    1 => println!(\"one\"),", "    _ => println!(\"other\"),", "}"], "quiz": {"type": "predict", "q": "What does this print when n is 4?", "code": ["let n = 4;", "match n {", "    1 => println!(\"one\"),", "    _ => println!(\"other\"),", "}"], "choices": ["one", "other", "4", "Compile error"], "answer": 1, "explain": "4 does not match the literal 1, so the wildcard arm runs and prints other."}}, {"title": "Match Returns Values", "concept": "match is an expression, so its selected arm can produce a value for a variable. All arms must produce compatible types when their results are used this way.", "code": ["let word = match n {", "    1 => \"one\",", "    _ => \"other\",", "};"], "quiz": {"type": "mc", "q": "What is stored in word when n is 1?", "choices": ["1", "one", "other", "Nothing"], "answer": 1, "explain": "The arm 1 => \"one\" is selected, and that string slice becomes the value of the match expression."}}, {"title": "Alternative Patterns", "concept": "Use | inside a pattern to match one of several alternatives with the same arm. This avoids repeating identical code for values that should have the same result.", "code": ["match n {", "    1 | 2 => println!(\"small\"),", "    _ => println!(\"other\"),", "}"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let n = 2;", "match n {", "    1 | 2 => println!(\"small\"),", "    _ => println!(\"other\"),", "}"], "choices": ["1", "2", "small", "other"], "answer": 2, "explain": "The | pattern matches either 1 or 2. Since n is 2, the first arm prints small."}}, {"title": "Inclusive Ranges", "concept": "The pattern a..=b matches every numeric or char value from a through b, including both ends. Ranges make a match arm shorter than listing many adjacent values.", "code": ["match score {", "    90..=100 => println!(\"A\"),", "    _ => println!(\"other\"),", "}"], "quiz": {"type": "predict", "q": "What does this print when score is 100?", "code": ["let score = 100;", "match score {", "    90..=100 => println!(\"A\"),", "    _ => println!(\"other\"),", "}"], "choices": ["A", "other", "100", "Compile error"], "answer": 0, "explain": "..= is inclusive, so 100 is inside the 90 through 100 range and matches the first arm."}}, {"title": "Destructure Values", "concept": "Patterns can pull pieces out of tuples and structs while matching. The values named by the pattern become variables available in that arm, so you can use individual fields directly.", "code": ["match point {", "    Point { x, y: 0 } =>", "        println!(\"{}\", x),", "    Point { .. } => println!(\"off axis\"),", "}"], "quiz": {"type": "mc", "q": "What does (x, y) match in a tuple?", "choices": ["A struct named x", "Two tuple elements by position", "Only a String", "No values"], "answer": 1, "explain": "Tuple patterns match positions. The first element is bound to x and the second to y."}}, {"title": "Handle Option", "concept": "Matching Option<T> forces you to account for a present value and an absent value. A Some(x) pattern both selects Some and binds its inner value to x for that arm.", "code": ["match maybe {", "    Some(n) => println!(\"{}\", n),", "    None => println!(\"none\"),", "}"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let maybe = Some(8);", "match maybe {", "    Some(n) => println!(\"{}\", n),", "    None => println!(\"none\"),", "}"], "choices": ["Some(8)", "8", "none", "Compile error"], "answer": 1, "explain": "Some(n) matches the present value and binds its inner i32, 8, to n."}}, {"title": "Add a Guard", "concept": "A match guard adds an if condition after a pattern. Rust selects that arm only when both the pattern matches and the condition is true; the guard can use bound values.", "code": ["match maybe {", "    Some(n) if n > 0 => println!(\"plus\"),", "    _ => println!(\"other\"),", "}"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let maybe = Some(3);", "match maybe {", "    Some(n) if n > 0 => println!(\"plus\"),", "    _ => println!(\"other\"),", "}"], "answer": true, "explain": "The pattern binds n first, then the guard checks n > 0. Some(3) therefore selects the first arm."}}, {"title": "Single Pattern Shortcut", "concept": "if let is shorter than match when you only care about one pattern and want to ignore the rest. It runs its body when that pattern matches and can bind data from it.", "code": ["if let Some(n) = maybe {", "    println!(\"{}\", n);", "}"], "quiz": {"type": "tf", "q": "if let Some(n) = maybe runs its body when maybe is None.", "answer": false, "explain": "The body runs only when maybe matches Some(n). None does not match that single pattern."}}]}, {"title": "Error Handling", "segments": [{"title": "When Panic Fits", "concept": "Use panic! when a program reaches an unrecoverable bug or impossible state. It prints a failure message, stops execution, and unwinds the stack by default.", "code": ["fn main() {", "    panic!(\"bad state\");", "}"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn main() {", "    panic!(\"bad state\");", "}"], "answer": true, "explain": "Yes. panic! is a macro that can be called anywhere an expression is allowed, and it stops the program at runtime."}}, {"title": "Recoverable Results", "concept": "Result<T, E> models an operation that may succeed or fail. Ok holds a success value of type T, while Err holds error information of type E.", "code": ["fn divide(a: i32, b: i32)", "    -> Result<i32, String> {", "    if b == 0 { return Err(\"zero\".into()); }", "    Ok(a / b)", "}"], "quiz": {"type": "mc", "q": "Which Result variant contains a successful value?", "choices": ["Ok", "Err", "Some", "None"], "answer": 0, "explain": "Ok contains the successful value. Err contains the error value when the operation fails."}}, {"title": "Match Both Cases", "concept": "Match on a Result when success and failure need different behavior. Each arm receives the value inside Ok or Err, so handling stays explicit.", "code": ["let r: Result<i32, &str> = Ok(5);", "match r {", "    Ok(n) => println!(\"{n}\"),", "    Err(e) => println!(\"{e}\"),", "}"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let r: Result<i32, &str> = Ok(7);", "match r {", "    Ok(n) => println!(\"{n}\"),", "    Err(e) => println!(\"{e}\"),", "}"], "choices": ["7", "Ok(7)", "Err", "Compile error"], "answer": 0, "explain": "The Result matches the Ok arm, which binds its inner value to n and prints 7."}}, {"title": "Propagate With Question", "concept": "Put ? after a Result to either unwrap its Ok value or return its Err early from the current function. The function must return a compatible Result.", "code": ["fn add_one(r: Result<i32, &str>)", "    -> Result<i32, &str> {", "    Ok(r? + 1)", "}"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn add_one(r: Result<i32, &str>)", "    -> Result<i32, &str> {", "    Ok(r? + 1)", "}"], "answer": true, "explain": "Yes. If r is Err, ? returns that error early; otherwise it yields the i32 inside Ok."}}, {"title": "Unwrap Can Panic", "concept": "unwrap() extracts the value from Ok as a shortcut. If the Result is Err, unwrap() panics, so it is risky when failure is an ordinary possibility.", "code": ["let r: Result<i32, &str> = Ok(4);", "let n = r.unwrap();", "println!(\"{n}\");"], "quiz": {"type": "tf", "q": "True or false: unwrap() returns the error value when a Result is Err.", "answer": false, "explain": "False. unwrap() panics on Err instead of returning the error, so match or ? is often safer."}}, {"title": "Expect Gives Context", "concept": "expect(message) also extracts an Ok value and panics on Err. Its custom message documents the assumption and makes a failed assumption easier to diagnose.", "code": ["let r: Result<i32, &str> = Ok(4);", "let n = r.expect(\"score exists\");", "println!(\"{n}\");"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let r: Result<i32, &str> = Ok(3);", "println!(\"{}\", r.expect(\"needed\"));"], "choices": ["3", "needed", "Err", "Nothing"], "answer": 0, "explain": "expect returns the value inside Ok, so the custom message is not used and 3 is printed."}}, {"title": "No Exceptions", "concept": "Rust has no exception system that silently jumps across code. Errors are represented in values such as Result, making failure paths visible in function types and control flow.", "code": null, "quiz": {"type": "mc", "q": "How does Rust usually represent a recoverable failure?", "choices": ["A Result value", "A hidden exception", "A null pointer", "A forced panic"], "answer": 0, "explain": "A Result value carries either Ok or Err. The caller can see and choose how to handle that possibility."}}, {"title": "Question Mark Option", "concept": "The ? operator also works with Option inside a function returning Option. Some yields its inner value, while None returns None early from that function.", "code": ["fn first(v: Vec<i32>) -> Option<i32> {", "    let n = v.first()?;", "    Some(*n)", "}"], "quiz": {"type": "tf", "q": "True or false: ? on None continues with a default value.", "answer": false, "explain": "False. In an Option-returning function, ? on None returns None immediately; it does not invent a default."}}, {"title": "Convert Error Shapes", "concept": "Result and Option are different error shapes, so ? does not switch between them automatically. Use .ok() for Result to Option or .ok_or(error) for Option to Result.", "code": ["let n: Option<i32> = Some(2);", "let r = n.ok_or(());", "assert_eq!(r, Ok(2));"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn need(n: Option<i32>)", "    -> Result<i32, ()> {", "    n.ok_or(())", "}"], "answer": true, "explain": "Yes. ok_or converts Some into Ok and None into the supplied Err value, matching the function return type."}}]}, {"title": "Collections: Vec", "segments": [{"title": "Create Vectors", "concept": "Vec<T> is a growable, heap-allocated list whose elements all have one type. vec! supplies initial values, while an empty Vec::new() often needs a type annotation.", "code": ["let a = vec![1, 2, 3];", "let b: Vec<i32> = Vec::new();", "assert_eq!(a.len(), 3);"], "quiz": {"type": "mc", "q": "Why is the type written for this empty vector?", "choices": ["There are no values to infer from", "Vec only stores i32", "new() always returns Option", "It makes the vector immutable"], "answer": 0, "explain": "With no inserted element, Rust has no clue which element type Vec::new should hold, so the annotation supplies it."}}, {"title": "Push and Pop", "concept": "A mutable Vec can grow with push(value). pop() removes and returns the final element as Option<T>, giving None when the vector has no elements.", "code": ["let mut v = vec![1, 2];", "v.push(3);", "let last = v.pop();", "assert_eq!(last, Some(3));"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let mut v = vec![1, 2];", "v.push(3);", "println!(\"{:?}\", v.pop());"], "choices": ["Some(3)", "3", "None", "Compile error"], "answer": 0, "explain": "push adds 3 at the end, then pop removes it and returns it wrapped in Some."}}, {"title": "Measure Contents", "concept": "len() reports how many elements a Vec currently holds. is_empty() reports whether that count is zero, which is clearer than comparing len() with zero.", "code": ["let v: Vec<i32> = Vec::new();", "println!(\"{}\", v.is_empty());", "println!(\"{}\", v.len());"], "quiz": {"type": "tf", "q": "True or false: is_empty() is true exactly when len() is 0.", "answer": true, "explain": "True. Both checks describe an empty vector, but is_empty() states the intent directly."}}, {"title": "Index With Care", "concept": "Use v[index] to borrow an element by its zero-based position. This is concise when the index must exist, but an out-of-bounds index causes a runtime panic.", "code": ["let v = vec![10, 20, 30];", "let second = v[1];", "println!(\"{second}\");"], "quiz": {"type": "tf", "q": "True or false: v[99] returns None if index 99 is outside the vector.", "answer": false, "explain": "False. Bracket indexing panics for an invalid index. Use get when an absent element should be handled normally."}}, {"title": "Get Safely", "concept": "get(index) returns Option<&T> instead of panicking for an invalid index. Match on Some or None when a requested position might not be present.", "code": ["let v = vec![10, 20];", "match v.get(3) {", "    Some(n) => println!(\"{n}\"),", "    None => println!(\"missing\"),", "}"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["let v = vec![10, 20];", "match v.get(1) {", "    Some(n) => println!(\"{n}\"),", "    None => println!(\"missing\"),", "}"], "choices": ["20", "Some(20)", "missing", "Compile error"], "answer": 0, "explain": "get(1) returns Some(&20), and the match arm prints the referenced value as 20."}}, {"title": "Loop Over Values", "concept": "A for loop can visit every vector element in order without manual indexes. Writing for n in &v borrows each element, leaving the vector available after the loop.", "code": ["let v = vec![1, 2, 3];", "for n in &v {", "    println!(\"{n}\");", "}"], "quiz": {"type": "mc", "q": "What does for n in &v give n?", "choices": ["A reference to each element", "A newly owned Vec", "Only the final element", "The element index"], "answer": 0, "explain": "The &v form borrows the vector, so each loop variable is a reference to an element rather than an owned element."}}, {"title": "Iterators Borrow Too", "concept": "v.iter() explicitly creates an iterator of immutable element references. While such a borrow is still used, Rust rejects push because reallocation could invalidate those references.", "code": ["let mut v = vec![1, 2];", "let first = v.iter().next();", "println!(\"{:?}\", first);"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let mut v = vec![1, 2];", "let first = v.iter().next();", "v.push(3);", "println!(\"{:?}\", first);"], "answer": false, "explain": "No. first keeps an immutable borrow alive through the println!, so v cannot be mutably borrowed by push in between."}}, {"title": "Moving a Vec", "concept": "A Vec owns its buffer and elements, so assigning it to another variable moves ownership. The original name cannot be used afterward unless the Vec is borrowed or cloned.", "code": ["let v = vec![1, 2];", "let w = v;", "println!(\"{:?}\", w);"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["let v = vec![1, 2];", "let w = v;", "println!(\"{:?}\", v);"], "answer": false, "explain": "No. Assigning v to w moves the Vec, so v can no longer be used."}}, {"title": "Store One Type", "concept": "A Vec stores one concrete type, including your structs or an enum type. Enum variants can hold different kinds of data while every vector element still has that enum type.", "code": ["enum Cell { Num(i32), Text(String) }", "let row = vec![", "    Cell::Num(1), Cell::Text(\"hi\".into())", "];"], "quiz": {"type": "mc", "q": "Why can row hold both variants?", "choices": ["Both values have type Cell", "Vec ignores element types", "String is an integer", "Enums turn off ownership"], "answer": 0, "explain": "Each value is a Cell enum variant, so the vector still contains one concrete element type: Cell."}}]}, {"title": "Modules", "segments": [{"title": "Group With Mod", "concept": "Use mod to group related functions, types, and other items under a name. Modules give growing programs meaningful structure instead of one long, flat source file.", "code": ["mod math {", "    pub fn add(a: i32, b: i32) -> i32 {", "        a + b", "    }", "}"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["mod math {", "    fn add(a: i32, b: i32) -> i32 { a + b }", "}", "fn main() { let _ = math::add(1, 2); }"], "answer": false, "explain": "No. add is private to math, so code in its parent module cannot call it without marking the function pub."}}, {"title": "Read the Tree", "concept": "A crate is organized as a tree of modules rooted at the implicit crate module. A module can contain child modules, and children sharing one parent are siblings.", "code": ["mod cafe {", "    mod kitchen {}", "    mod dining {}", "}"], "quiz": {"type": "tf", "q": "True or false: a crate's module tree is rooted at crate.", "answer": true, "explain": "True. The contents of src/main.rs or src/lib.rs form the crate module at the root of the tree."}}, {"title": "Follow Paths", "concept": "Use :: to follow a path through modules to an item. An absolute path in the current crate starts with crate, while a relative path starts from the current module.", "code": ["mod greet { pub fn hi() {} }", "fn main() {", "    crate::greet::hi();", "}"], "quiz": {"type": "mc", "q": "What separates names in a Rust module path?", "choices": ["::", ".", "/", "=>"], "answer": 0, "explain": "Rust module paths use double colons, as in crate::greet::hi."}}, {"title": "Private by Default", "concept": "Items inside a module are private from parent modules by default. Mark a module or item pub to expose it, and remember that a public module does not make its contents public.", "code": ["mod api {", "    pub fn run() {}", "}", "fn main() { api::run(); }"], "quiz": {"type": "mc", "q": "What is needed to call a child module's function from its parent?", "choices": ["The function must be pub", "Only the module must be pub", "Nothing; all functions are public", "The function must use mut"], "answer": 0, "explain": "Functions are private by default. The parent can name its child module, but the child function must be pub to cross that privacy boundary."}}, {"title": "Expose Each Layer", "concept": "For outside code to reach deeply nested code, every needed module layer and the final item must be accessible. Add pub precisely to create a small, intentional public interface.", "code": ["pub mod api {", "    pub mod v1 {", "        pub fn run() {}", "    }", "}"], "quiz": {"type": "tf", "q": "True or false: pub mod api automatically makes api's functions public.", "answer": false, "explain": "False. pub on a module exposes the module name, while items inside it need their own pub annotations."}}, {"title": "Use Parent Paths", "concept": "A nested module can refer to its parent with super::, similar to moving up one directory. This is useful when related code may move together in the module tree.", "code": ["fn help() {}", "mod inner {", "    pub fn run() { super::help(); }", "}", "fn main() { inner::run(); }"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["fn help() {}", "mod inner {", "    pub fn run() { super::help(); }", "}", "fn main() { inner::run(); }"], "answer": true, "explain": "Yes. super moves from inner to its parent module, where the private help function is accessible to its child."}}, {"title": "Import With Use", "concept": "use brings a path into the current scope as a shortcut; it does not move the item. This reduces repeated long paths while ordinary privacy rules still apply.", "code": ["mod tools { pub fn run() {} }", "use crate::tools;", "fn main() { tools::run(); }"], "quiz": {"type": "mc", "q": "What does use crate::tools; create?", "choices": ["A local path shortcut", "A copied module", "A new crate", "A public function"], "answer": 0, "explain": "use makes tools a usable name in that scope. It does not copy code or change the item's visibility."}}, {"title": "Split Into Files", "concept": "A module declaration such as mod garden; can place that module's code in another source file. Splitting files preserves the same module tree while keeping large projects easier to navigate.", "code": null, "quiz": {"type": "tf", "q": "True or false: moving a module to another file creates a new crate.", "answer": false, "explain": "False. A separate module file can still belong to the same crate and the same module tree."}}, {"title": "Design Clear Boundaries", "concept": "Modules organize code by responsibility and hide changeable details behind public APIs. A caller can use a public function without depending on the module's private implementation.", "code": ["mod store {", "    pub fn save() {}", "    fn validate() {}", "}"], "quiz": {"type": "mc", "q": "Why keep an implementation function private?", "choices": ["It can change without becoming caller API", "Private code never compiles", "Private functions run faster", "It prevents all internal calls"], "answer": 0, "explain": "Private items are implementation details. Keeping them private lets you change them without asking callers to depend on their exact design."}}]}, {"title": "Traits", "segments": [{"title": "Define Shared Behavior", "concept": "A trait names behavior that types can share by grouping method signatures. A required method ends with a semicolon because the trait declares what implementors must provide.", "code": ["trait Speak {", "    fn say(&self) -> String;", "}"], "quiz": {"type": "mc", "q": "What does a trait method signature describe?", "choices": ["Required shared behavior", "A stored struct field", "A module path", "A panic message"], "answer": 0, "explain": "A trait lists behavior that implementing types must supply, such as a method with an exact name, parameters, and return type."}}, {"title": "Implement a Trait", "concept": "Implement a trait for a type with impl TraitName for TypeName. The implementation supplies method bodies that match every required trait method signature.", "code": ["trait Named { fn name(&self) -> &str; }", "struct Dog;", "impl Named for Dog {", "    fn name(&self) -> &str { \"Fido\" }", "}"], "quiz": {"type": "compile", "q": "Will this compile?", "code": ["trait Named { fn name(&self) -> &str; }", "struct Dog;", "impl Named for Dog {", "    fn name(&self) -> &str { \"Fido\" }", "}"], "answer": true, "explain": "Yes. Dog implements the required name method with the same receiver and return type declared by Named."}}, {"title": "Call Trait Methods", "concept": "After a type implements a trait, instances can call the trait's methods with normal method syntax. The chosen implementation depends on the concrete type of the instance.", "code": ["let dog = Dog;", "println!(\"{}\", dog.name());"], "quiz": {"type": "predict", "q": "What does this print after Dog implements Named?", "code": ["let dog = Dog;", "println!(\"{}\", dog.name());"], "choices": ["Fido", "Dog", "Named", "Compile error"], "answer": 0, "explain": "dog has type Dog, whose Named implementation returns the string Fido from name."}}, {"title": "Many Types, One Trait", "concept": "Several different types can implement the same trait, each with its own method body. This gives them a common capability without requiring them to share one parent class.", "code": ["struct Dog; struct Cat;", "impl Speak for Dog {", "    fn say(&self) -> String { \"woof\".into() }", "}", "impl Speak for Cat { fn say(&self)->String { \"meow\".into() } }"], "quiz": {"type": "tf", "q": "True or false: a trait can be implemented by more than one type.", "answer": true, "explain": "True. Different types can provide the same trait behavior, often with different implementations."}}, {"title": "Default Methods", "concept": "A trait method can include a default body, so implementors may use it without writing that method. An implementation can also override the default with type-specific behavior.", "code": ["trait Greet {", "    fn hello(&self) -> &str { \"hello\" }", "}", "struct Bot;", "impl Greet for Bot {}"], "quiz": {"type": "predict", "q": "What does this print?", "code": ["trait Greet { fn hello(&self)->&str { \"hi\" } }", "struct Bot;", "impl Greet for Bot {}", "println!(\"{}\", Bot.hello());"], "choices": ["hi", "Bot", "Nothing", "Compile error"], "answer": 0, "explain": "Bot's empty implementation uses the trait's default hello method, which returns hi."}}, {"title": "Accept Any Implementor", "concept": "A function parameter written as &impl Trait accepts a reference to any type implementing that trait. Inside the function, you can call the behavior promised by the trait.", "code": ["fn announce(item: &impl Speak) {", "    println!(\"{}\", item.say());", "}"], "quiz": {"type": "mc", "q": "Which value can be passed to announce?", "choices": ["Any type that implements Speak", "Only a struct named Speak", "Any i32", "Only a String"], "answer": 0, "explain": "The impl Speak parameter requires the argument's type to implement Speak, not to have any particular concrete name."}}, {"title": "Derive Common Traits", "concept": "For standard behavior such as Debug, Rust can generate trait implementations with #[derive(...)]. Deriving avoids repetitive code when the compiler can create the implementation safely.", "code": ["#[derive(Debug)]", "struct Point { x: i32, y: i32 }", "let p = Point { x: 1, y: 2 };", "println!(\"{:?}\", p);"], "quiz": {"type": "mc", "q": "What does #[derive(Debug)] enable here?", "choices": ["Debug formatting with {:?}", "Automatic file reading", "An implementation of every trait", "Making fields public"], "answer": 0, "explain": "Derive(Debug) generates the Debug implementation, allowing a Point to be formatted with {:?}."}}, {"title": "Bound Generic Types", "concept": "A generic trait bound such as T: Speak says that T may be any type, but it must implement Speak. Rust checks this promised behavior at compile time.", "code": ["fn announce<T: Speak>(item: &T) {", "    println!(\"{}\", item.say());", "}"], "quiz": {"type": "compile", "q": "Will this compile if Speak is in scope?", "code": ["fn announce<T: Speak>(item: &T) {", "    println!(\"{}\", item.say());", "}"], "answer": true, "explain": "Yes. The T: Speak bound guarantees that item has the say method required by the function body."}}, {"title": "Polymorphism Without Inheritance", "concept": "Traits provide polymorphism: one function can work with many concrete types through shared behavior. They resemble interfaces in other languages, but Rust does not require inheritance hierarchies.", "code": ["fn announce(item: &impl Speak) {", "    println!(\"{}\", item.say());", "}", "announce(&Dog);", "announce(&Cat);"], "quiz": {"type": "tf", "q": "True or false: trait-based polymorphism requires a shared parent class.", "answer": false, "explain": "False. Types can implement the same trait without sharing a parent class, and functions can use their common behavior."}}]}];
 
 // ---------- STORAGE (localStorage with in-memory fallback) ----------
 const memoryStore = {};
@@ -385,20 +191,23 @@ function loadProgress(){
     const raw = localStorage.getItem("rustPocketCoach");
     if(raw) return JSON.parse(raw);
   }catch(e){}
-  return memoryStore.progress || { lessonIndex: 0, completed: [] };
+  return memoryStore.progress || { chapterIndex: 0, segmentIndex: 0, step: "concept", completedChapters: [] };
 }
 
 // ---------- STATE ----------
 let progress = loadProgress();
+if(!Array.isArray(progress.completedChapters)) progress.completedChapters = [];
 let missed = []; // session-only: quiz objects answered wrong, for Review mode
-let mode = "home";        // home | lesson | practice | review
-let homeSel = 0;          // 0 Continue, 1 Practice, 2 Review
-let lessonIndex = progress.lessonIndex || 0;
+let mode = "home";        // home | lesson | jump | practice | review
+let homeSel = 0;          // 0 Continue, 1 Jump to Chapter, 2 Practice, 3 Review
+let chapterIndex = Math.min(progress.chapterIndex || 0, CHAPTERS.length - 1);
+let segmentIndex = Math.min(progress.segmentIndex || 0, CHAPTERS[chapterIndex].segments.length - 1);
 let step = "concept";     // concept | code | quiz | feedback
+let jumpSel = 0;
 let choiceSel = 0;
 let answered = false;
 let lastCorrect = null;
-let queue = [];           // used by practice/review to hold a list of {lessonIdx, quiz}
+let queue = [];           // used by practice/review to hold a list of {chapterIdx, segmentIdx, quiz}
 let queuePos = 0;
 
 const stage = document.getElementById("stage");
@@ -406,17 +215,41 @@ const topbarRight = document.getElementById("topbarRight");
 
 // ---------- RENDER ----------
 function render(){
-  topbarRight.textContent = mode === "lesson" ? `${lessonIndex+1}/${LESSONS.length}` :
+  const segCount = CHAPTERS[chapterIndex].segments.length;
+  topbarRight.textContent = mode === "lesson" ? `${chapterIndex+1}.${segmentIndex+1}/${segCount}` :
+                             mode === "jump" ? `${CHAPTERS.length} CHAPTERS` :
                              mode === "practice" ? `PRACTICE ${queuePos+1}/${queue.length}` :
                              mode === "review" ? `REVIEW ${queuePos+1}/${queue.length}` : "";
-  if(mode === "home") return renderHome();
-  if(mode === "lesson") return renderLessonStep();
-  if(mode === "practice" || mode === "review") return renderQuizFromQueue();
+  if(mode === "home") renderHome();
+  else if(mode === "lesson"){ persistPosition(); renderLessonStep(); }
+  else if(mode === "jump") renderJumpList();
+  else if(mode === "practice" || mode === "review") renderQuizFromQueue();
+  scrollActiveIntoView();
+}
+
+function scrollActiveIntoView(){
+  // Keeps the currently-selected choice/menu item visible even when a
+  // code block above it pushes content past the screen edge. This matters
+  // because the R1 scroll wheel changes selection, not native page scroll.
+  const activeEl = stage.querySelector(".choice.active, .menu-item.active");
+  if(activeEl){ activeEl.scrollIntoView({block:"nearest"}); return; }
+  // On concept/code/feedback cards with no active choice, always show the top.
+  stage.scrollTop = 0;
+}
+
+function persistPosition(){
+  progress.chapterIndex = chapterIndex;
+  progress.segmentIndex = segmentIndex;
+  // Never resume mid-quiz/feedback — always land back on the concept card.
+  progress.step = (step === "quiz" || step === "feedback") ? "concept" : step;
+  saveProgress(progress);
 }
 
 function renderHome(){
+  const C = CHAPTERS[chapterIndex];
   const items = [
-    {label:"Continue", sub:`Lesson ${Math.min(lessonIndex+1, LESSONS.length)} of ${LESSONS.length}`},
+    {label:"Continue", sub:`Chapter ${chapterIndex+1} of ${CHAPTERS.length} \u00b7 ${segmentIndex+1}/${C.segments.length}`},
+    {label:"Jump to Chapter", sub:"Skip ahead or go back"},
     {label:"Practice", sub:"Quick quiz drill"},
     {label:"Review", sub: missed.length ? `${missed.length} missed this session` : "Nothing missed yet"}
   ];
@@ -432,30 +265,54 @@ function renderHome(){
       </div>
     </div>`;
   stage.querySelectorAll("[data-home]").forEach(el=>{
-    el.addEventListener("click", ()=>{ homeSel = +el.dataset.home; selectHome(); });
+    el.addEventListener("click", (e)=>{ e.stopPropagation(); homeSel = +el.dataset.home; selectHome(); });
+  });
+}
+
+function renderJumpList(){
+  stage.innerHTML = `
+    <div class="list-card">
+      <div class="kicker">Jump to Chapter</div>
+      <h1 class="title">Pick a Chapter</h1>
+      <div class="menu">
+        ${CHAPTERS.map((c,i)=>{
+          const status = progress.completedChapters.includes(i) ? "\u2713 Completed" :
+                         (i === chapterIndex ? "In progress" : "Not started");
+          return `
+          <div class="menu-item ${i===jumpSel?'active':''}" data-jump="${i}">
+            ${i+1}. ${c.title}
+            <span class="sub">${status}</span>
+          </div>`;
+        }).join("")}
+      </div>
+    </div>`;
+  stage.querySelectorAll("[data-jump]").forEach(el=>{
+    el.addEventListener("click", (e)=>{ e.stopPropagation(); jumpSel = +el.dataset.jump; selectJumpChapter(); });
   });
 }
 
 function renderLessonStep(){
-  const L = LESSONS[lessonIndex];
+  const C = CHAPTERS[chapterIndex];
+  const S = C.segments[segmentIndex];
+  const segCount = C.segments.length;
   if(step === "concept"){
     stage.innerHTML = `
       <div class="card">
-        <div class="kicker">Lesson ${lessonIndex+1} · Concept</div>
-        <h1 class="title">${L.title}</h1>
-        <p class="body">${L.concept}</p>
+        <div class="kicker">${escapeHtml(C.title)} \u00b7 ${segmentIndex+1}/${segCount}</div>
+        <h1 class="title">${escapeHtml(S.title)}</h1>
+        <p class="body">${escapeHtml(S.concept)}</p>
       </div>`;
   } else if(step === "code"){
     stage.innerHTML = `
       <div class="card">
-        <div class="kicker">Lesson ${lessonIndex+1} · Example</div>
-        <h1 class="title">${L.title}</h1>
-        <div class="codebox solo">${escapeHtml(L.code.join("\n"))}</div>
+        <div class="kicker">${escapeHtml(C.title)} \u00b7 Example</div>
+        <h1 class="title">${escapeHtml(S.title)}</h1>
+        <div class="codebox solo">${escapeHtml(S.code.join("\n"))}</div>
       </div>`;
   } else if(step === "quiz"){
-    renderQuizCard(L.quiz, false);
+    renderQuizCard(S.quiz, false);
   } else if(step === "feedback"){
-    renderFeedbackCard(L.quiz);
+    renderFeedbackCard(S.quiz);
   }
 }
 
@@ -465,7 +322,7 @@ function renderQuizFromQueue(){
       <div class="card">
         <div class="kicker">${mode === "review" ? "Review" : "Practice"}</div>
         <h1 class="title">All clear</h1>
-        <p class="body">${mode === "review" ? "Nothing missed this session yet. Keep learning!" : "No lessons loaded."}</p>
+        <p class="body">${mode === "review" ? "Nothing missed this session yet. Keep learning!" : "No chapters loaded."}</p>
       </div>`;
     return;
   }
@@ -491,11 +348,11 @@ function renderQuizCard(quiz, fromQueue){
   stage.innerHTML = `
     <div class="card">
       <div class="kicker">Quiz</div>
-      <p class="quiz-q">${quiz.q}</p>
+      <p class="quiz-q">${escapeHtml(quiz.q)}</p>
       ${bodyHtml}
     </div>`;
   stage.querySelectorAll("[data-choice]").forEach(el=>{
-    el.addEventListener("click", ()=>{ choiceSel = +el.dataset.choice; submitAnswer(); });
+    el.addEventListener("click", (e)=>{ e.stopPropagation(); choiceSel = +el.dataset.choice; submitAnswer(); });
   });
 }
 
@@ -513,18 +370,23 @@ function renderFeedbackCard(quiz){
   stage.innerHTML = `
     <div class="card">
       <div class="feedback-title ${good?'good':'bad'}">${good ? "Correct!" : "Not quite"}</div>
-      <p class="body">${quiz.explain}</p>
+      <p class="body">${escapeHtml(quiz.explain)}</p>
     </div>`;
 }
 
 function escapeHtml(s){
-  return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 }
 
 // ---------- NAVIGATION LOGIC ----------
 function moveSelection(dir){
   if(mode === "home"){
-    homeSel = (homeSel + dir + 3) % 3;
+    homeSel = (homeSel + dir + 4) % 4;
+    render();
+    return;
+  }
+  if(mode === "jump"){
+    jumpSel = (jumpSel + dir + CHAPTERS.length) % CHAPTERS.length;
     render();
     return;
   }
@@ -535,20 +397,40 @@ function moveSelection(dir){
     const count = quiz.type === "tf" ? 2 : quiz.type === "compile" ? 2 : quiz.choices.length;
     choiceSel = (choiceSel + dir + count) % count;
     render();
+    return;
   }
-  // On concept/code/feedback cards, scrolling just advances forward like a "next" nudge
-  else if(dir > 0){
-    advance();
+  if(mode === "lesson" && (step === "concept" || step === "code")){
+    if(dir > 0){ advance(); }
+    else { goToPreviousSegment(); }
+    return;
   }
+  // On feedback cards, scrolling forward just advances like a "next" nudge
+  if(dir > 0){ advance(); }
+}
+
+function goToPreviousSegment(){
+  if(segmentIndex > 0){
+    segmentIndex--;
+  } else if(chapterIndex > 0){
+    chapterIndex--;
+    segmentIndex = CHAPTERS[chapterIndex].segments.length - 1;
+  } else {
+    return; // already at the very first segment of the first chapter
+  }
+  step = "concept";
+  answered = false;
+  choiceSel = 0;
+  render();
 }
 
 function getCurrentQuiz(){
-  if(mode === "lesson") return LESSONS[lessonIndex].quiz;
+  if(mode === "lesson") return CHAPTERS[chapterIndex].segments[segmentIndex].quiz;
   return queue[queuePos].quiz;
 }
 
 function selectAction(){
   if(mode === "home"){ selectHome(); return; }
+  if(mode === "jump"){ selectJumpChapter(); return; }
   const onQuizStep = (mode === "lesson" && step === "quiz") ||
                      ((mode === "practice" || mode === "review") && step !== "feedback");
   if(onQuizStep){ submitAnswer(); return; }
@@ -567,11 +449,16 @@ function selectHome(){
   choiceSel = 0;
   if(homeSel === 0){
     mode = "lesson";
-    lessonIndex = Math.min(progress.lessonIndex || 0, LESSONS.length - 1);
-    step = "concept";
+    chapterIndex = Math.min(progress.chapterIndex || 0, CHAPTERS.length - 1);
+    segmentIndex = Math.min(progress.segmentIndex || 0, CHAPTERS[chapterIndex].segments.length - 1);
+    const S = CHAPTERS[chapterIndex].segments[segmentIndex];
+    step = (progress.step === "code" && S.code) ? "code" : "concept";
   } else if(homeSel === 1){
+    mode = "jump";
+    jumpSel = chapterIndex;
+  } else if(homeSel === 2){
     mode = "practice";
-    queue = LESSONS.map((L,i)=>({lessonIdx:i, quiz:L.quiz}));
+    queue = buildFullQuizQueue();
     queuePos = 0;
     step = "quiz";
   } else {
@@ -580,6 +467,22 @@ function selectHome(){
     queuePos = 0;
     step = "quiz";
   }
+  render();
+}
+
+function buildFullQuizQueue(){
+  const q = [];
+  CHAPTERS.forEach((c,ci)=>{
+    c.segments.forEach((s,si)=>{ q.push({chapterIdx: ci, segmentIdx: si, quiz: s.quiz}); });
+  });
+  return q;
+}
+
+function selectJumpChapter(){
+  chapterIndex = jumpSel;
+  segmentIndex = 0;
+  step = "concept";
+  mode = "lesson";
   render();
 }
 
@@ -599,7 +502,11 @@ function submitAnswer(){
   if(!correct && mode !== "review"){
     // track for review mode (avoid duplicate entries)
     const already = missed.find(m => m.quiz === quiz);
-    if(!already) missed.push({lessonIdx: mode==="lesson"?lessonIndex:queue[queuePos].lessonIdx, quiz});
+    if(!already) missed.push({
+      chapterIdx: mode === "lesson" ? chapterIndex : queue[queuePos].chapterIdx,
+      segmentIdx: mode === "lesson" ? segmentIndex : queue[queuePos].segmentIdx,
+      quiz
+    });
   }
   if(correct && mode === "review"){
     // clear it from the missed list once answered correctly in review
@@ -613,20 +520,28 @@ function advance(){
   answered = false;
   choiceSel = 0;
   if(mode === "lesson"){
-    if(step === "concept"){ step = "code"; }
+    const S = CHAPTERS[chapterIndex].segments[segmentIndex];
+    if(step === "concept"){ step = S.code ? "code" : "quiz"; }
     else if(step === "code"){ step = "quiz"; }
     else if(step === "feedback"){
-      // finished this lesson, mark complete and move on
-      if(!progress.completed.includes(lessonIndex)) progress.completed.push(lessonIndex);
-      if(lessonIndex < LESSONS.length - 1){
-        lessonIndex++;
-        progress.lessonIndex = lessonIndex;
+      const segCount = CHAPTERS[chapterIndex].segments.length;
+      if(segmentIndex < segCount - 1){
+        segmentIndex++;
         step = "concept";
       } else {
-        progress.lessonIndex = 0;
-        mode = "home"; homeSel = 0; step = "concept";
+        // finished every segment in this chapter
+        if(!progress.completedChapters.includes(chapterIndex)) progress.completedChapters.push(chapterIndex);
+        if(chapterIndex < CHAPTERS.length - 1){
+          chapterIndex++;
+          segmentIndex = 0;
+          step = "concept";
+        } else {
+          chapterIndex = 0;
+          segmentIndex = 0;
+          step = "concept";
+          mode = "home"; homeSel = 0;
+        }
       }
-      saveProgress(progress);
     }
   } else { // practice or review
     if(step === "feedback"){
@@ -658,6 +573,7 @@ window.addEventListener("keydown", (e)=>{
 });
 
 render();
+
 </script>
 </body>
 </html>
